@@ -325,6 +325,17 @@ confirming versioning is not enabled or suspended. Do not grant bucket-wide
 administrative access. Verify the policy against the actual cloud provider and
 test denied/partial-delete behavior before enabling image intake.
 
+When `SKIN_IMAGE_S3_ENCRYPTION=aws:kms`, the worker/API role also needs KMS
+permissions on the one configured customer-managed key (and the key policy must
+allow that role): `kms:GenerateDataKey` for encrypted uploads and
+`kms:Decrypt` for image retrieval. The adapter requests S3 checksum metadata
+with `HeadObject(ChecksumMode=ENABLED)`; for SSE-KMS checksum retrieval, grant
+both `kms:Decrypt` and `kms:GenerateDataKey` on that same key. Scope these
+permissions to the configured key ARN, not all account keys. Validate upload,
+HEAD/checksum reconciliation, retrieval and deletion using the actual role
+before enabling image intake. For `AES256` (SSE-S3), no customer-managed KMS
+permissions are needed.
+
 Configure an independent bucket lifecycle policy for current and noncurrent
 versions, expired delete markers, and incomplete multipart uploads. The
 application retention worker remains the authoritative per-record expiry and
