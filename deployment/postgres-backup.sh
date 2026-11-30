@@ -8,6 +8,9 @@ RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 if [[ "$DATABASE_URL" =~ ://[^/@]+:[^/@]*@ ]]; then
   echo "Refusing DATABASE_URL containing an inline password; use PGPASSFILE." >&2; exit 2
 fi
+if [[ ! "$DATABASE_URL" =~ [\?\&]sslmode=(require|verify-ca|verify-full)(\&|$) ]]; then
+  echo "Refusing DATABASE_URL without PostgreSQL TLS (sslmode=require, verify-ca, or verify-full)." >&2; exit 2
+fi
 if ! [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] || (( RETENTION_DAYS < 1 || RETENTION_DAYS > 3650 )); then
   echo "BACKUP_RETENTION_DAYS must be an integer from 1 to 3650." >&2; exit 2
 fi
