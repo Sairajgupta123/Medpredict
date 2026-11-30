@@ -66,7 +66,12 @@ export function SkinImageIntake() {
           !(payload.image_retention_days === null || (typeof payload.image_retention_days === "number" && Number.isInteger(payload.image_retention_days) && payload.image_retention_days >= 1 && payload.image_retention_days <= 3650)) ||
           (payload.image_intake_configured && payload.image_retention_days === null) ||
           payload.disease_prediction_performed !== false ||
-          (payload.inference_available && !payload.model_configured) ||
+          // This release is intentionally intake/review-only. Reject any status
+          // response that suggests a classifier is enabled before clinical
+          // validation and a separately approved inference integration exist.
+          payload.inference_available !== false ||
+          payload.model_configured !== false ||
+          payload.clinical_validation_status !== "not_established" ||
           typeof payload.message !== "string"
         ) throw new Error("Invalid or unsafe status response");
         if (active) setModelStatus(payload as ModelStatus);
