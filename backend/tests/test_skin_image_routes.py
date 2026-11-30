@@ -2179,3 +2179,37 @@ def test_non_admin_cannot_reconcile_unresolved_image_upload(
         params={"reason": "Patient cannot perform admin reconciliation."},
     )
     assert response.status_code == 403
+
+def test_storage_readiness_never_enables_skin_disease_inference(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ready private image store must not be confused with an enabled classifier."""
+    from types import SimpleNamespace
+
+    import app.api.v1.skin_images as skin_images_module
+
+    monkeypatch.setattr(
+        skin_images_module,
+        "get_settings",
+        lambda: SimpleNamespace(
+            skin_image_s3_bucket="private-medipredict",
+            skin_image_s3_region="ap-south-1",
+            skin_image_retention_days=30,
+            skin_image_s3_encryption="AES256",
+            skin_image_s3_kms_key_id=None,
+            skin_image_s3_endpoint_url=None,
+        ),
+    )
+
+    response = client.get("/api/v1/skin-images/model-status")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["image_intake_configured"] is True
+    assert body["image_retention_days"] == 30
+    assert body["inference_available"] is False
+    assert body["model_configured"] is False
+    assert body["disease_prediction_performed"] is False
+    assert body["clinical_validation_status"] == "not_established"
+
