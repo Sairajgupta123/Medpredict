@@ -4,7 +4,7 @@ Run with: python -m app.workers.skin_image_retention
 Schedule this command using the deployment platform's cron/job scheduler.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.db.session import SessionLocal
 from app.services.prediction_history import (
@@ -43,7 +43,7 @@ def run_retention_batch(*, limit: int = RETENTION_BATCH_LIMIT) -> dict[str, int 
         remaining = list_expired_skin_image_records(
             db,
             as_of=datetime.now(timezone.utc),
-            retry_before=datetime.now(timezone.utc) - __import__("datetime").timedelta(hours=2),
+            retry_before=datetime.now(timezone.utc) - timedelta(hours=2),
             limit=1,
         )
         return {**summary, "possible_backlog": bool(remaining)}
