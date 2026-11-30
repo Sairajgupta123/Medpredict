@@ -76,6 +76,8 @@ Run the aggregate audit from the repository root:
 
 ```bash
 python -m ml.datasets.audit_skin_manifest --manifest path/to/manifest.csv --image-root path/to/images
+# Optional near-duplicate screening with explicit resource limits:
+python -m ml.datasets.audit_skin_manifest --manifest path/to/manifest.csv --image-root path/to/images --near-duplicate-screening --near-duplicate-max-images 2000 --near-duplicate-max-comparisons 1000000
 ```
 
 The audit checks missing/duplicate manifest values, patient/lesion group counts, path traversal,
