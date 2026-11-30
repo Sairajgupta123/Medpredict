@@ -64,6 +64,7 @@ class _FakeS3Client:
             "Body": kwargs["Body"],
             "Metadata": kwargs["Metadata"],
             "ContentType": kwargs["ContentType"],
+            "ServerSideEncryption": kwargs["ServerSideEncryption"],
         }
 
     def get_object(self, *, Bucket: str, Key: str) -> dict[str, object]:
@@ -79,6 +80,7 @@ class _FakeS3Client:
             "Metadata": stored["Metadata"],
             "ContentType": stored["ContentType"],
             "ContentLength": len(stored["Body"]),
+            "ServerSideEncryption": stored["ServerSideEncryption"],
             "ChecksumSHA256": base64.b64encode(
                 hashlib.sha256(stored["Body"]).digest()
             ).decode("ascii"),
@@ -462,3 +464,55 @@ def test_s3_unversioned_delete_checks_bucket_versioning_permission() -> None:
     assert client.versioning_checks == ["private"]
     assert client.deleted == [key]
 
+
+
+def test_s3_head_verification_rejects_unencrypted_or_wrong_encryption_objects() -> None:
+    from app.services.skin_image_storage import (
+        S3PrivateSkinImageStorage,
+        SkinImageStorageIntegrityError,
+    )
+
+    client = _FakeS3Client()
+    storage = S3PrivateSkinImageStorage(client=client, bucket="private")
+    key = build_skin_image_object_key(UUID(int=21), "JPEG")
+    content = b"encrypted-image"
+    storage.put_private(key, content, "image/jpeg")
+
+    # Matching digest and metadata must not allow a plaintext object to be
+    # reconciled into the trusted stored state.
+    client.objects[key]["ServerSideEncryption"] = None
+    with pytest.raises(SkinImageStorageIntegrityError, match="metadata"):
+        storage.verify_private(
+            key,
+            expected_sha256=hashlib.sha256(content).hexdigest(),
+            expected_content_type="image/jpeg",
+        )
+
+    client.objects[key]["ServerSideEncryption"] = "aws:kms"
+    with pytest.raises(SkinImageStorageIntegrityError, match="metadata"):
+        storage.verify_private(
+            key,
+            expected_sha256=hashlib.sha256(content).hexdigest(),
+            expected_content_type="image/jpeg",
+        )
+
+
+def test_s3_kms_object_encryption_is_verified_during_reconciliation() -> None:
+    from app.services.skin_image_storage import S3PrivateSkinImageStorage
+
+    client = _FakeS3Client()
+    storage = S3PrivateSkinImageStorage(
+        client=client,
+        bucket="private",
+        encryption="aws:kms",
+        kms_key_id="alias/medipredict-images",
+    )
+    key = build_skin_image_object_key(UUID(int=22), "PNG")
+    content = b"kms-encrypted-image"
+    storage.put_private(key, content, "image/png")
+
+    assert storage.verify_private(
+        key,
+        expected_sha256=hashlib.sha256(content).hexdigest(),
+        expected_content_type="image/png",
+    ) is True
