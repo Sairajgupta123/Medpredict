@@ -8,7 +8,7 @@ umask 077
 if [[ "$ALLOW_DATABASE_RESTORE" != "YES" ]]; then
   echo "Restore blocked. Set ALLOW_DATABASE_RESTORE=YES only for an isolated, disposable target." >&2; exit 2
 fi
-if [[ "$DATABASE_URL" == *"://"* && "$DATABASE_URL" == *"://*:*@"* ]]; then
+if [[ "$DATABASE_URL" =~ ://[^/@]+:[^/@]*@ ]]; then
   echo "Refusing DATABASE_URL containing an inline password; use PGPASSFILE." >&2; exit 2
 fi
 command -v pg_restore >/dev/null || { echo "pg_restore is required." >&2; exit 127; }
