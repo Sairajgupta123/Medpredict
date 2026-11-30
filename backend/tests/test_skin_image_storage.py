@@ -61,11 +61,20 @@ class _FakeS3Client:
         self.objects[kwargs["Key"]] = {
             "Body": kwargs["Body"],
             "Metadata": kwargs["Metadata"],
+            "ContentType": kwargs["ContentType"],
         }
 
     def get_object(self, *, Bucket: str, Key: str) -> dict[str, object]:
         stored = self.objects[Key]
         return {"Body": _FakeBody(stored["Body"]), "Metadata": stored["Metadata"]}
+
+    def head_object(self, *, Bucket: str, Key: str) -> dict[str, object]:
+        stored = self.objects[Key]
+        return {
+            "Metadata": stored["Metadata"],
+            "ContentType": stored["ContentType"],
+            "ContentLength": len(stored["Body"]),
+        }
 
     def delete_object(self, *, Bucket: str, Key: str) -> None:
         self.deleted.append(Key)
@@ -307,3 +316,68 @@ def test_s3_adapter_rejects_non_advancing_version_pagination() -> None:
     )
     with pytest.raises(RuntimeError, match="invalid continuation marker"):
         storage.delete_private("skin-images/0123456789abcdef0123456789abcdef.jpg")
+
+
+def test_s3_head_verification_checks_digest_type_and_size_without_downloading() -> None:
+    import hashlib
+
+    from app.services.skin_image_storage import S3PrivateSkinImageStorage
+
+    client = _FakeS3Client()
+    storage = S3PrivateSkinImageStorage(client=client, bucket="private")
+    key = build_skin_image_object_key(UUID(int=9), "JPEG")
+    content = b"verified-sanitized-image"
+    digest = hashlib.sha256(content).hexdigest()
+    storage.put_private(key, content, "image/jpeg")
+
+    assert storage.verify_private(
+        key, expected_sha256=digest, expected_content_type="image/jpeg"
+    ) is True
+
+
+def test_s3_head_verification_rejects_mismatched_metadata() -> None:
+    import hashlib
+
+    from app.services.skin_image_storage import (
+        S3PrivateSkinImageStorage,
+        SkinImageStorageIntegrityError,
+    )
+
+    client = _FakeS3Client()
+    storage = S3PrivateSkinImageStorage(client=client, bucket="private")
+    key = build_skin_image_object_key(UUID(int=10), "PNG")
+    content = b"verified-image"
+    storage.put_private(key, content, "image/png")
+
+    with pytest.raises(SkinImageStorageIntegrityError, match="metadata"):
+        storage.verify_private(
+            key,
+            expected_sha256=hashlib.sha256(b"different").hexdigest(),
+            expected_content_type="image/png",
+        )
+    with pytest.raises(SkinImageStorageIntegrityError, match="metadata"):
+        storage.verify_private(
+            key,
+            expected_sha256=hashlib.sha256(content).hexdigest(),
+            expected_content_type="image/jpeg",
+        )
+
+
+def test_s3_head_verification_treats_only_not_found_as_absence() -> None:
+    from app.services.skin_image_storage import S3PrivateSkinImageStorage
+
+    class MissingClient(_FakeS3Client):
+        def head_object(self, *, Bucket: str, Key: str):
+            class MissingObject(Exception):
+                response = {
+                    "Error": {"Code": "404"},
+                    "ResponseMetadata": {"HTTPStatusCode": 404},
+                }
+            raise MissingObject()
+
+    storage = S3PrivateSkinImageStorage(client=MissingClient(), bucket="private")
+    assert storage.verify_private(
+        "skin-images/00000000000000000000000000000011.jpg",
+        expected_sha256="a" * 64,
+        expected_content_type="image/jpeg",
+    ) is False
