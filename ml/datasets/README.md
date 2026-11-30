@@ -83,8 +83,10 @@ missing files, image decoding, supported formats and exact duplicate image conte
 bounded perceptual-hash screening can be enabled with
 `--near-duplicate-screening`. It reports candidate pairs/groups without exposing image paths or
 identifiers; these are screening candidates, not proof of duplicate records, and require human review.
-The scan stops at its configured comparison limit and blocks reviewer sign-off if it cannot complete.
-The perceptual screen is not enabled by default and does not replace source-level review. It adds an
+The scan is bounded by a maximum of 2,000 hashed images and 1,000,000 pair comparisons by
+default. Reaching either limit marks the scan incomplete and blocks reviewer sign-off; incomplete
+results must not be interpreted as a clean scan. The perceptual screen is not enabled by default
+and does not replace source-level review. It adds an
 aggregate `training_readiness` section that blocks reviewer sign-off when patient grouping is
 missing, any class has fewer than three distinct patients, files are invalid, exact duplicate image
 content is present, or an enabled near-duplicate screen finds candidates. Its JSON output excludes
