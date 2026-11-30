@@ -1659,16 +1659,14 @@ def test_skin_image_history_delete_failure_keeps_retry_marker_and_can_retry(clie
         db.close()
 
 
-@pytest.mark.parametrize("storage_status", ["pending_upload", "failed"])
-def test_incomplete_skin_image_upload_can_be_safely_deleted(
+def test_failed_skin_image_upload_can_be_safely_deleted(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
-    storage_status: str,
 ) -> None:
-    """Idempotent object deletion cleans up writes with an ambiguous outcome."""
+    """A failed PUT has exited; idempotent deletion reconciles partial writes."""
     from app.api.v1 import predictions
 
-    token, user = _register(client, f"image-delete-{storage_status}@example.com")
+    token, user = _register(client, "image-delete-failed@example.com")
     item = _prediction(user.id, modality="skin_image")
     key = "skin-images/33333333333333333333333333333333.png"
     db = TestingSessionLocal()
@@ -1678,14 +1676,13 @@ def test_incomplete_skin_image_upload_can_be_safely_deleted(
             object_key=key,
             content_type="image/png",
             image_sha256="c" * 64,
-            storage_status=storage_status,
+            storage_status="failed",
         ))
         db.commit()
     finally:
         db.close()
 
     storage = _FakeIntakeStorage()
-    # A failed put may have partially succeeded before the adapter raised.
     storage.objects[key] = (b"possibly-partial-object", "image/png")
     monkeypatch.setattr(predictions, "build_skin_image_storage", lambda: storage)
 
@@ -1699,6 +1696,47 @@ def test_incomplete_skin_image_upload_can_be_safely_deleted(
     db = TestingSessionLocal()
     try:
         assert db.get(Prediction, item.id) is None
+    finally:
+        db.close()
+
+
+def test_pending_skin_image_upload_cannot_be_deleted(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An upload may still be in flight, so deletion must wait for terminal state."""
+    from app.api.v1 import predictions
+
+    token, user = _register(client, "image-delete-pending@example.com")
+    item = _prediction(user.id, modality="skin_image")
+    key = "skin-images/44444444444444444444444444444444.png"
+    db = TestingSessionLocal()
+    try:
+        db.add(SkinImageAnalysis(
+            prediction_id=item.id,
+            object_key=key,
+            content_type="image/png",
+            image_sha256="d" * 64,
+            storage_status="pending_upload",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    storage = _FakeIntakeStorage()
+    storage.objects[key] = (b"upload-may-still-be-running", "image/png")
+    monkeypatch.setattr(predictions, "build_skin_image_storage", lambda: storage)
+
+    response = client.delete(
+        f"/api/v1/predictions/history/{item.id}",
+        headers=_headers(token),
+    )
+    assert response.status_code == 409
+    assert key in storage.objects
+
+    db = TestingSessionLocal()
+    try:
+        assert db.get(Prediction, item.id) is not None
     finally:
         db.close()
 
