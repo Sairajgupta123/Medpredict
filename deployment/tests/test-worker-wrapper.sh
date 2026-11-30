@@ -63,6 +63,22 @@ if grep -Eq 'sensitive-stdout@example.test|sensitive-stderr@example.test|image-k
   echo "Skin-image retention wrapper leaked raw worker output." >&2; exit 1
 fi
 
+# A retention failure must preserve the worker's non-zero exit code while
+# still exposing only the aggregate summary, never raw exception text.
+export FAKE_WORKER_STATUS=1
+export FAKE_WORKER_SUMMARY="Skin-image retention batch: processed=2 deleted=1 failed=1 possible_backlog=false"
+if output="$(bash "$ROOT/run-worker.sh" skin-image-retention 2>&1)"; then
+  echo "Worker wrapper unexpectedly accepted failed image cleanup." >&2; exit 1
+else
+  status=$?
+  [[ "$status" -eq 1 ]]
+fi
+grep -q 'Skin-image retention batch: processed=2 deleted=1 failed=1 possible_backlog=false' <<<"$output"
+grep -q 'worker_run name=skin_image_retention status=failure exit_code=1 duration_seconds=' <<<"$output"
+if grep -Eq 'sensitive-stdout@example.test|sensitive-stderr@example.test|image-key=do-not-print|token=do-not-print' <<<"$output"; then
+  echo "Failed skin-image retention wrapper leaked raw worker output." >&2; exit 1
+fi
+
 if bash "$ROOT/run-worker.sh" arbitrary-python-module >/dev/null 2>&1; then
   echo "Worker wrapper accepted an arbitrary module." >&2; exit 1
 fi
