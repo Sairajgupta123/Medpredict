@@ -313,12 +313,16 @@ in bounded batches. A partial version-delete response is treated as a failure,
 so the retention/account-erasure worker leaves the database record pending for
 retry instead of marking the image deleted.
 
-If bucket versioning is enabled or suspended, grant the worker narrowly scoped
-permissions for `GetBucketVersioning`, `ListBucketVersions` on the image
-bucket, and `DeleteObjectVersion` only under the `skin-images/*` prefix, in
-addition to the required object put/get/delete permissions. Do not grant
-bucket-wide administrative access. Verify the policy against the actual cloud
-provider and test denied/partial-delete behavior before enabling image intake.
+The adapter calls `GetBucketVersioning` before every permanent deletion,
+including unversioned buckets, so grant that bucket-level permission to the
+retention/deletion worker for the configured image bucket in all configurations.
+If bucket versioning is enabled or suspended, it additionally requires
+`ListBucketVersions` on that bucket and `DeleteObjectVersion` only under the
+`skin-images/*` object prefix, in addition to the required object put/get/delete
+permissions. For an unversioned bucket, the adapter uses `DeleteObject` after
+confirming versioning is not enabled or suspended. Do not grant bucket-wide
+administrative access. Verify the policy against the actual cloud provider and
+test denied/partial-delete behavior before enabling image intake.
 
 Configure an independent bucket lifecycle policy for current and noncurrent
 versions, expired delete markers, and incomplete multipart uploads. The
