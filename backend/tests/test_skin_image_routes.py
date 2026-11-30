@@ -1905,3 +1905,130 @@ def test_admin_storage_audit_history_is_read_only_and_redacted(
             "patient_id", "user_id", "prediction_id", "object_key",
             "image_sha256", "image_bytes",
         }.intersection(item)
+
+
+@pytest.mark.parametrize(
+    ("verified_present", "expected_status", "expected_event"),
+    [
+        (True, "stored", "verified_present"),
+        (False, "unknown", "verified_absent"),
+    ],
+)
+def test_admin_reconciliation_only_marks_upload_stored_on_positive_integrity_match(
+    client: TestClient,
+    monkeypatch,
+    verified_present: bool,
+    expected_status: str,
+    expected_event: str,
+) -> None:
+    from app.api.v1 import admin as admin_routes
+
+    db = TestingSessionLocal()
+    try:
+        patient = User(
+            email=f"reconcile-patient-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        db.add(patient)
+        db.flush()
+        prediction = Prediction(user_id=patient.id, modality="skin_image")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key=f"skin-images/{uuid4().hex}.jpg",
+            content_type="image/jpeg",
+            image_sha256="a" * 64,
+            storage_status="unknown",
+        )
+        db.add(image)
+        db.commit()
+        image_id = image.id
+    finally:
+        db.close()
+
+    class FakeVerificationStorage:
+        def verify_private(self, object_key, *, expected_sha256, expected_content_type):
+            assert object_key.startswith("skin-images/")
+            assert expected_sha256 == "a" * 64
+            assert expected_content_type == "image/jpeg"
+            return verified_present
+
+    monkeypatch.setattr(
+        admin_routes, "build_skin_image_storage", lambda: FakeVerificationStorage()
+    )
+    response = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        headers=_admin_headers(),
+        params={"reason": "Operator checked upload storage state."},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["storage_status"] == expected_status
+    assert payload["verified_present"] is verified_present
+    assert payload["automatic_cleanup_blocked"] is (not verified_present)
+
+    db = TestingSessionLocal()
+    try:
+        refreshed = db.get(SkinImageAnalysis, image_id)
+        assert refreshed is not None
+        assert refreshed.storage_status == expected_status
+        event = db.query(SkinImageStorageEvent).filter_by(
+            image_analysis_id=image_id
+        ).one()
+        assert event.event_type == expected_event
+        assert event.previous_status == "unknown"
+        assert event.resulting_status == expected_status
+        assert event.operator_identity
+        assert event.reason == "Operator checked upload storage state."
+        assert event.evidence_type
+    finally:
+        db.close()
+
+
+def test_admin_reconciliation_rejects_short_reason_without_mutation(
+    client: TestClient,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        patient = User(
+            email=f"reconcile-reason-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        db.add(patient)
+        db.flush()
+        prediction = Prediction(user_id=patient.id, modality="skin_image")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key=f"skin-images/{uuid4().hex}.jpg",
+            content_type="image/jpeg",
+            image_sha256="b" * 64,
+            storage_status="pending_upload",
+        )
+        db.add(image)
+        db.commit()
+        image_id = image.id
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        headers=_admin_headers(),
+        params={"reason": "short"},
+    )
+    assert response.status_code == 422
+    db = TestingSessionLocal()
+    try:
+        refreshed = db.get(SkinImageAnalysis, image_id)
+        assert refreshed is not None
+        assert refreshed.storage_status == "pending_upload"
+        assert db.query(SkinImageStorageEvent).filter_by(
+            image_analysis_id=image_id
+        ).count() == 0
+    finally:
+        db.close()
