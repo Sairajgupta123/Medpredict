@@ -77,11 +77,11 @@ def _near_duplicate_summary(
 
     comparisons = 0
     matched_pairs = 0
-    complete = not input_truncated
+    comparison_limit_reached = False
     for left in range(len(hashes)):
         for right in range(left + 1, len(hashes)):
             if comparisons >= max_comparisons:
-                complete = False
+                comparison_limit_reached = True
                 break
             comparisons += 1
             if (hashes[left] ^ hashes[right]).bit_count() <= distance_threshold:
@@ -89,8 +89,9 @@ def _near_duplicate_summary(
                 left_root, right_root = find(left), find(right)
                 if left_root != right_root:
                     parent[right_root] = left_root
-        if not complete:
+        if comparison_limit_reached:
             break
+    complete = not input_truncated and not comparison_limit_reached
 
     group_sizes: dict[int, int] = defaultdict(int)
     for index in range(len(hashes)):
