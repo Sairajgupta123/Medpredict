@@ -63,7 +63,14 @@ def list_unresolved_skin_image_storage(
             "storage_status": record.storage_status,
             "created_at": record.created_at,
             "retention_expires_at": record.retention_expires_at,
-            "age_seconds": max(0, int((now - record.created_at).total_seconds())),
+            "age_seconds": max(
+                0,
+                int((now - (
+                    record.created_at
+                    if record.created_at.tzinfo is not None
+                    else record.created_at.replace(tzinfo=timezone.utc)
+                )).total_seconds()),
+            ),
             "automatic_cleanup_blocked": True,
         }
         for record in records
