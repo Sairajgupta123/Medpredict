@@ -21,22 +21,22 @@ def test_account_deletion_main_reports_lookahead_backlog(monkeypatch, capsys):
     assert "possible_backlog=true" in output
 
 
-def test_retention_main_marks_full_batch_as_possible_backlog(monkeypatch, capsys):
+def test_retention_main_reports_backlog_from_lookahead(monkeypatch, capsys):
     monkeypatch.setattr(
         skin_image_retention,
         "run_retention_batch",
-        lambda: {"processed": skin_image_retention.RETENTION_BATCH_LIMIT, "deleted": skin_image_retention.RETENTION_BATCH_LIMIT, "failed": 0},
+        lambda: {"processed": skin_image_retention.RETENTION_BATCH_LIMIT, "deleted": skin_image_retention.RETENTION_BATCH_LIMIT, "failed": 0, "possible_backlog": True},
     )
     assert skin_image_retention.main() == 0
     output = capsys.readouterr().out
     assert "possible_backlog=true" in output
 
 
-def test_retention_main_does_not_mark_short_batch_as_backlog(monkeypatch, capsys):
+def test_retention_main_does_not_infer_backlog_from_full_batch(monkeypatch, capsys):
     monkeypatch.setattr(
         skin_image_retention,
         "run_retention_batch",
-        lambda: {"processed": skin_image_retention.RETENTION_BATCH_LIMIT - 1, "deleted": skin_image_retention.RETENTION_BATCH_LIMIT - 1, "failed": 0},
+        lambda: {"processed": skin_image_retention.RETENTION_BATCH_LIMIT, "deleted": skin_image_retention.RETENTION_BATCH_LIMIT, "failed": 0, "possible_backlog": False},
     )
     assert skin_image_retention.main() == 0
     assert "possible_backlog=false" in capsys.readouterr().out
