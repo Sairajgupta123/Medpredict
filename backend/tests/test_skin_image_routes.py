@@ -1464,6 +1464,46 @@ def test_skin_image_model_status_rejects_blank_storage_configuration(
     assert response.json()["image_retention_days"] is None
 
 
+@pytest.mark.parametrize(
+    ("encryption", "kms_key_id", "endpoint_url"),
+    [
+        ("INVALID", None, None),
+        ("aws:kms", None, None),
+        ("AES256", "unexpected-key", None),
+        ("AES256", None, "http://localhost:9000"),
+    ],
+)
+def test_skin_image_model_status_rejects_unsafe_storage_options(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    encryption: str,
+    kms_key_id: str | None,
+    endpoint_url: str | None,
+) -> None:
+    from types import SimpleNamespace
+
+    import app.api.v1.skin_images as skin_images_module
+
+    monkeypatch.setattr(
+        skin_images_module,
+        "get_settings",
+        lambda: SimpleNamespace(
+            skin_image_s3_bucket="private-medipredict",
+            skin_image_s3_region="ap-south-1",
+            skin_image_retention_days=30,
+            skin_image_s3_encryption=encryption,
+            skin_image_s3_kms_key_id=kms_key_id,
+            skin_image_s3_endpoint_url=endpoint_url,
+        ),
+    )
+
+    response = client.get("/api/v1/skin-images/model-status")
+
+    assert response.status_code == 200
+    assert response.json()["image_intake_configured"] is False
+    assert response.json()["image_retention_days"] is None
+
+
 def test_owner_review_status_is_private_and_reports_only_non_diagnostic_states(
     client: TestClient,
 ) -> None:
