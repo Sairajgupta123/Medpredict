@@ -126,6 +126,7 @@ def _run_epoch(model, loader, criterion, device, optimizer=None):
     training = optimizer is not None
     model.train(training)
     total_loss = 0.0
+    total_loss_weight = 0.0
     actual: list[int] = []
     predicted: list[int] = []
     collected_logits: list[np.ndarray] = []
@@ -143,7 +144,15 @@ def _run_epoch(model, loader, criterion, device, optimizer=None):
                 loss.backward()
                 optimizer.step()
 
-        total_loss += float(loss.item()) * int(labels.size(0))
+        # PyTorch's weighted CrossEntropyLoss mean is normalized by the sum
+        # of target-class weights, not by batch size. Aggregate batches using
+        # that same denominator so a short final batch cannot skew epoch loss.
+        if getattr(criterion, "weight", None) is not None:
+            batch_loss_weight = float(criterion.weight[labels].sum().detach().cpu().item())
+        else:
+            batch_loss_weight = float(labels.size(0))
+        total_loss += float(loss.item()) * batch_loss_weight
+        total_loss_weight += batch_loss_weight
         actual.extend(labels.detach().cpu().tolist())
         predicted.extend(logits.argmax(dim=1).detach().cpu().tolist())
         if not training:
@@ -156,7 +165,9 @@ def _run_epoch(model, loader, criterion, device, optimizer=None):
         if collected_logits
         else np.empty((0, 0), dtype=np.float32)
     )
-    return total_loss / len(actual), actual, predicted, logits_array
+    if total_loss_weight <= 0:
+        raise ValueError("A training/evaluation partition has no positive loss weight")
+    return total_loss / total_loss_weight, actual, predicted, logits_array
 
 
 def train_skin_model(
@@ -364,6 +375,9 @@ def train_skin_model(
         device=device,
     )
     criterion = nn.CrossEntropyLoss(weight=class_weights)
+    # Keep validation and held-out test losses on the ordinary, unweighted
+    # cross-entropy scale. Class weights are a training-only imbalance measure.
+    evaluation_criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -402,7 +416,7 @@ def train_skin_model(
             model, train_loader, criterion, device, optimizer
         )
         validation_loss, y_true, y_pred, _ = _run_epoch(
-            model, validation_loader, criterion, device
+            model, validation_loader, evaluation_criterion, device
         )
         validation_metrics = classification_metrics(
             y_true, y_pred, class_names=class_names
@@ -439,10 +453,10 @@ def train_skin_model(
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
     model.load_state_dict(checkpoint["model_state_dict"])
     validation_loss, validation_targets, _, validation_logits = _run_epoch(
-        model, validation_loader, criterion, device
+        model, validation_loader, evaluation_criterion, device
     )
     test_loss, y_true, y_pred, test_logits = _run_epoch(
-        model, test_loader, criterion, device
+        model, test_loader, evaluation_criterion, device
     )
     test_metrics = classification_metrics(
         y_true, y_pred, class_names=class_names
