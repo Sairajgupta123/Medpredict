@@ -27,6 +27,7 @@ from app.models.prediction import (
     SkinImageAnalysis,
     SkinImageReviewEvent,
 )
+from app.models.skin_image_storage_event import SkinImageStorageEvent
 from app.models.reviewer_scope import CatalogReviewerScope, CatalogReviewerScopeEvent
 
 
