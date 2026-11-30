@@ -358,3 +358,56 @@ def test_account_deletion_storage_failure_keeps_health_rows_for_retry() -> None:
     finally:
         db.close()
         Base.metadata.drop_all(bind=engine)
+
+def test_account_deletion_batch_uses_bounded_lookahead_for_backlog(monkeypatch) -> None:
+    """The worker should signal remaining eligible work without claiming it."""
+    from app import workers
+    from app.workers import account_deletion
+
+    Base.metadata.create_all(bind=engine)
+    db = Session()
+    try:
+        users = [
+            User(
+                email=f"backlog-{index}@example.test",
+                password_hash="not-a-real-password-hash",
+                role="patient",
+                is_active=False,
+            )
+            for index in range(2)
+        ]
+        db.add_all(users)
+        db.flush()
+        requests = [AccountDeletionRequest(user_id=user.id) for user in users]
+        db.add_all(requests)
+        db.commit()
+        request_ids = [item.id for item in requests]
+
+        monkeypatch.setattr(account_deletion, "SessionLocal", Session)
+        monkeypatch.setattr(
+            account_deletion, "build_skin_image_storage", lambda: _FakePrivateStorage()
+        )
+        monkeypatch.setattr(
+            account_deletion,
+            "process_deletion_request",
+            lambda db, request_id, storage, *, claim_token=None: True,
+        )
+
+        summary = account_deletion.run_deletion_batch(limit=1)
+
+        assert summary == {
+            "processed": 1,
+            "completed": 1,
+            "failed": 0,
+            "possible_backlog": True,
+        }
+        db.expire_all()
+        stored = [
+            db.get(AccountDeletionRequest, request_id) for request_id in request_ids
+        ]
+        assert sum(item.status == "processing" for item in stored if item) == 1
+        assert sum(item.status == "pending" for item in stored if item) == 1
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+
