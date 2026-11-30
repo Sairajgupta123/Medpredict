@@ -3,7 +3,8 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, String, Text, event, func
+
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -52,3 +53,15 @@ class SkinImageStorageEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )
+
+
+@event.listens_for(SkinImageStorageEvent, "before_update")
+def _reject_storage_audit_update(mapper, connection, target) -> None:
+    """Prevent ordinary ORM updates to the operational audit trail."""
+    raise ValueError("Skin-image storage audit events are immutable.")
+
+
+@event.listens_for(SkinImageStorageEvent, "before_delete")
+def _reject_storage_audit_delete(mapper, connection, target) -> None:
+    """Prevent ordinary ORM deletes from erasing the operational audit trail."""
+    raise ValueError("Skin-image storage audit events cannot be deleted.")
