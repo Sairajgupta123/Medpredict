@@ -274,3 +274,70 @@ def test_account_deletion_revokes_image_scope_when_image_metadata_is_missing():
         db.close()
         Base.metadata.drop_all(bind=engine)
 
+
+
+
+def test_account_deletion_does_not_finalize_after_retention_takes_image_lease():
+    """A retention worker taking over storage cleanup must fence account erasure."""
+    Base.metadata.create_all(bind=engine)
+    db = Session()
+    try:
+        user = User(
+            email="retention-lease-takeover-erasure@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+            is_active=False,
+        )
+        db.add(user)
+        db.flush()
+        prediction = Prediction(
+            user_id=user.id,
+            modality="skin_image",
+            status="review_required",
+        )
+        request = AccountDeletionRequest(user_id=user.id, status="processing")
+        db.add_all([prediction, request])
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="private/retention-takes-lease.jpg",
+            content_type="image/jpeg",
+            image_sha256="c" * 64,
+            storage_status="stored",
+        )
+        db.add(image)
+        db.commit()
+
+        request_id = request.id
+        prediction_id = prediction.id
+        image_id = image.id
+        retention_lease = datetime.now(timezone.utc) + timedelta(seconds=1)
+
+        class RetentionTakingStorage(NoopStorage):
+            def delete_private(self, object_key):
+                super().delete_private(object_key)
+                db.expire_all()
+                current_image = db.get(SkinImageAnalysis, image_id)
+                assert current_image is not None
+                current_image.storage_status = "deletion_pending"
+                current_image.deletion_requested_at = retention_lease
+                db.commit()
+
+        storage = RetentionTakingStorage()
+        assert process_deletion_request(db, request_id, storage) is False
+
+        db.expire_all()
+        stored_request = db.get(AccountDeletionRequest, request_id)
+        retained_prediction = db.get(Prediction, prediction_id)
+        retained_image = db.get(SkinImageAnalysis, image_id)
+        assert stored_request is not None
+        assert stored_request.status == "pending"
+        assert stored_request.last_error_code == "image_deletion_lease_lost"
+        assert retained_prediction is not None
+        assert retained_image is not None
+        assert retained_image.storage_status == "deletion_pending"
+        assert retained_image.deletion_requested_at.replace(tzinfo=timezone.utc) == retention_lease
+        assert storage.deleted == ["private/retention-takes-lease.jpg"]
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
