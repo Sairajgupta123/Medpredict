@@ -2460,3 +2460,85 @@ def test_skin_image_intake_keeps_unknown_state_when_private_put_times_out(
         }
     finally:
         db.close()
+
+
+def test_skin_image_intake_marks_unknown_after_ambiguous_database_confirmation(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Even a committed-but-unacknowledged DB write must become unresolved."""
+    from types import SimpleNamespace
+
+    from sqlalchemy.orm import Session as SQLAlchemySession
+
+    import app.api.v1.skin_images as skin_images_module
+
+    token, patient_id = _create_active_patient_for_intake()
+    monkeypatch.setattr(
+        skin_images_module,
+        "get_settings",
+        lambda: SimpleNamespace(skin_image_retention_days=30),
+    )
+
+    class SuccessfulPrivateStorage:
+        def __init__(self) -> None:
+            self.deleted: list[str] = []
+
+        def put_private(self, object_key: str, content: bytes, content_type: str) -> None:
+            return None
+
+        def delete_private(self, object_key: str) -> None:
+            self.deleted.append(object_key)
+
+    storage = SuccessfulPrivateStorage()
+    monkeypatch.setattr(skin_images_module, "build_skin_image_storage", lambda: storage)
+
+    original_commit = SQLAlchemySession.commit
+    original_dependency = app.dependency_overrides[get_db]
+
+    def commit_with_ambiguous_second_result(session):
+        if session.info.get("simulate_ambiguous_image_confirmation"):
+            count = session.info.get("image_confirmation_commit_count", 0) + 1
+            session.info["image_confirmation_commit_count"] = count
+            if count == 2:
+                # Simulate PostgreSQL committing the state while the client
+                # loses the acknowledgement and receives an exception.
+                original_commit(session)
+                raise RuntimeError("simulated lost database commit acknowledgement")
+        return original_commit(session)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        db.info["simulate_ambiguous_image_confirmation"] = True
+        try:
+            yield db
+        finally:
+            db.close()
+
+    monkeypatch.setattr(SQLAlchemySession, "commit", commit_with_ambiguous_second_result)
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        filename, content, content_type = _valid_skin_image_upload()
+        response = client.post(
+            "/api/v1/skin-images/intake",
+            headers={"Authorization": f"Bearer {token}"},
+            files={"image": (filename, content, content_type)},
+            data=_skin_image_consent_form(),
+        )
+    finally:
+        app.dependency_overrides[get_db] = original_dependency
+
+    assert response.status_code == 503
+    assert "confirmation failed" in response.json()["detail"].lower()
+    assert len(storage.deleted) == 1
+
+    db = TestingSessionLocal()
+    try:
+        prediction = db.query(Prediction).filter_by(user_id=patient_id).one()
+        image_record = db.query(SkinImageAnalysis).filter_by(
+            prediction_id=prediction.id
+        ).one()
+        assert image_record.storage_status == "unknown"
+        assert image_record.object_key == storage.deleted[0]
+    finally:
+        db.close()
