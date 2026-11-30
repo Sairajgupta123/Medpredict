@@ -184,6 +184,47 @@ The worker processes at most 100 expired image records per run by default (maxim
 deletes objects through the configured private S3-compatible adapter, revokes expired
 reviewer scopes, and reports aggregate counts only. A failed deletion remains marked
 `deletion_pending` for a later retry; the worker exits non-zero if any deletion failed.
+
+### Scheduler contract for private image retention
+
+The repository intentionally does not select a hosting vendor or install a scheduler.
+A production operator must provision the scheduled job explicitly; a green CI run or
+healthy API does not mean this worker is running.
+
+Use the following contract when creating the platform CronJob/scheduled task:
+
+- **Cadence:** every 15 minutes, using UTC.
+- **Command:** from the same immutable backend release image and working directory as
+  the API, run `bash deployment/run-worker.sh skin-image-retention`.
+- **Environment:** inject the same reviewed `DATABASE_URL`, `SKIN_IMAGE_S3_BUCKET`,
+  `SKIN_IMAGE_S3_REGION`, `SKIN_IMAGE_S3_ENCRYPTION`, optional KMS/HTTPS endpoint
+  settings, and workload-identity/IAM role used by the API. Do not copy long-lived
+  cloud credentials into the job definition when workload identity is available.
+- **Timeout:** set `WORKER_TIMEOUT_SECONDS=600` for a 15-minute cadence, leaving
+  recovery time before the next scheduled invocation. Do not set the timeout equal
+  to or longer than the schedule interval.
+- **Concurrency:** configure the scheduler to forbid overlapping executions where
+  supported. Database row locks and two-hour deletion leases are additional fencing,
+  not a replacement for monitoring or scheduler policy.
+- **Retries/alerts:** retain the scheduler's failed-job state and alert on non-zero
+  exit, timeout, missing successful run, repeated `possible_backlog=true`, or
+  `deletion_pending` rows older than the operator-approved recovery target.
+  Keep logs aggregate-only; do not add image IDs, patient identifiers, object keys,
+  or exception payloads to alert labels.
+- **Release coupling:** deploy the worker from the same commit as the API schema and
+  retention code. Run `alembic upgrade head` as a release step before scheduling a
+  worker that uses the new schema.
+
+Before enabling real image intake, execute one controlled end-to-end rehearsal in a
+non-production account and bucket using synthetic images: upload, verify private
+object/checksum, allow the retention deadline to expire (or use a test-only short
+retention setting), run the scheduled command, confirm all object versions/delete
+markers are gone, confirm the row reaches `deleted`, and confirm the consent/audit
+records remain. Also test a denied delete permission and verify the worker exits
+non-zero while the image remains retryable. Record the scheduler resource ID,
+cadence, last successful execution, IAM policy review and rehearsal evidence in the
+release record. Do not mark the production gate complete until these checks pass.
+
 When an owner withdraws image-history consent, the API records an immediate
 retention-expiry marker before attempting object deletion. If storage is unavailable,
 the scheduled worker retries that pending deletion after its two-hour lease, even when
