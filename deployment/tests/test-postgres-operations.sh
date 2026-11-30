@@ -53,6 +53,17 @@ if ALLOW_DATABASE_RESTORE=NO BACKUP_FILE="${archives[0]}" bash "$ROOT/postgres-r
 fi
 [[ ! -e "$RESTORE_LOG" ]]
 
+# Neither backup nor restore may accept inline database passwords.
+export BACKUP_DIR="$TMP/inline-password-backups"
+if DATABASE_URL='postgresql://backup_user:do-not-log@localhost:5432/medipredict' bash "$ROOT/postgres-backup.sh" >/dev/null 2>&1; then
+  echo "Backup unexpectedly accepted an inline database password." >&2; exit 1
+fi
+[[ ! -e "$BACKUP_DIR" ]]
+if DATABASE_URL='postgresql://restore_user:do-not-log@localhost:5432/medipredict_restore' ALLOW_DATABASE_RESTORE=YES BACKUP_FILE="${archives[0]}" bash "$ROOT/postgres-restore.sh" >/dev/null 2>&1; then
+  echo "Restore unexpectedly accepted an inline database password." >&2; exit 1
+fi
+[[ ! -e "$RESTORE_LOG" ]]
+
 # A non-empty restore target must be rejected before pg_restore is invoked.
 if FAKE_PSQL_OBJECTS=2 ALLOW_DATABASE_RESTORE=YES BACKUP_FILE="${archives[0]}" bash "$ROOT/postgres-restore.sh" >/dev/null 2>&1; then
   echo "Restore unexpectedly accepted a non-empty target." >&2; exit 1
