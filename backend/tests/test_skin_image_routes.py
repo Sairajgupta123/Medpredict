@@ -128,14 +128,23 @@ def test_admin_governance_reports_aggregate_image_storage_states(
         "pending_upload": 1,
         "stored": 1,
     }
+    unresolved = client.get(
+        "/api/v1/admin/skin-image-storage/unresolved",
+        headers=_admin_headers(),
+    )
+    assert unresolved.status_code == 200
+    records = unresolved.json()
+    assert {record["storage_status"] for record in records} == {"unknown", "pending_upload"}
+    assert all(record["automatic_cleanup_blocked"] is True for record in records)
+    assert all("object_key" not in record and "image_sha256" not in record for record in records)
 
 
 def test_patient_cannot_read_admin_storage_governance_metrics(client: TestClient) -> None:
-    response = client.get(
-        "/api/v1/admin/governance",
-        headers=_user_headers("patient"),
-    )
+    headers = _user_headers("patient")
+    response = client.get("/api/v1/admin/governance", headers=headers)
+    unresolved = client.get("/api/v1/admin/skin-image-storage/unresolved", headers=headers)
     assert response.status_code == 403
+    assert unresolved.status_code == 403
 
 
 def test_image_intake_rechecks_patient_activation_under_row_lock(
