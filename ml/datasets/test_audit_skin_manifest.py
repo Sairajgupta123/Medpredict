@@ -97,6 +97,105 @@ def test_audit_scopes_reused_lesion_ids_to_each_patient(tmp_path) -> None:
     ]["blocking_reasons"]
 
 
+
+def test_near_duplicate_screening_flags_similar_images_for_review(tmp_path) -> None:
+    image_root = tmp_path / "images"
+    image_root.mkdir()
+    base = Image.new("RGB", (128, 128), color="white")
+    for x in range(20, 100):
+        for y in range(20, 100):
+            base.putpixel((x, y), (20, 80, 160))
+    base.save(image_root / "one.png")
+    # Re-encoding the same visual content should remain a near-duplicate candidate.
+    base.save(image_root / "two.jpg", quality=92)
+    manifest = tmp_path / "manifest.csv"
+    pd.DataFrame(
+        {
+            "image_id": ["i1", "i2"],
+            "image_path": ["one.png", "two.jpg"],
+            "label": ["A", "A"],
+            "patient_id": ["p1", "p2"],
+        }
+    ).to_csv(manifest, index=False)
+
+    report = audit_skin_manifest(
+        manifest, image_root, inspect_near_duplicates=True
+    )
+
+    screening = report["near_duplicate_screening"]
+    assert screening["scan_complete"] is True
+    assert screening["candidate_pairs"] >= 1
+    assert screening["candidate_groups"] == 1
+    assert "near_duplicate_images_require_human_review" in report[
+        "training_readiness"
+    ]["blocking_reasons"]
+    rendered = json.dumps(report)
+    assert "p1" not in rendered
+    assert "one.png" not in rendered
+
+
+def test_near_duplicate_screening_is_bounded_and_blocks_incomplete_scan(tmp_path) -> None:
+    image_root = tmp_path / "images"
+    image_root.mkdir()
+    rows = []
+    for index in range(4):
+        filename = f"image-{index}.png"
+        Image.new("RGB", (64, 64), color=(index * 40, 80, 120)).save(
+            image_root / filename
+        )
+        rows.append(
+            {
+                "image_id": f"i{index}",
+                "image_path": filename,
+                "label": "A" if index < 2 else "B",
+                "patient_id": f"p{index}",
+            }
+        )
+    manifest = tmp_path / "manifest.csv"
+    pd.DataFrame(rows).to_csv(manifest, index=False)
+
+    report = audit_skin_manifest(
+        manifest,
+        image_root,
+        inspect_near_duplicates=True,
+        near_duplicate_max_comparisons=2,
+    )
+
+    assert report["near_duplicate_screening"]["scan_complete"] is False
+    assert report["near_duplicate_screening"]["pair_comparisons"] == 2
+    assert "near_duplicate_screening_incomplete" in report[
+        "training_readiness"
+    ]["blocking_reasons"]
+
+
+def test_near_duplicate_screening_rejects_invalid_limits(tmp_path) -> None:
+    image_root = tmp_path / "images"
+    image_root.mkdir()
+    manifest = tmp_path / "manifest.csv"
+    pd.DataFrame(
+        {
+            "image_id": ["i1"],
+            "image_path": ["missing.png"],
+            "label": ["A"],
+        }
+    ).to_csv(manifest, index=False)
+
+    import pytest
+
+    with pytest.raises(ValueError, match="distance_threshold"):
+        audit_skin_manifest(
+            manifest,
+            image_root,
+            near_duplicate_distance_threshold=65,
+        )
+    with pytest.raises(ValueError, match="comparison_limit"):
+        audit_skin_manifest(
+            manifest,
+            image_root,
+            near_duplicate_max_comparisons=0,
+        )
+
+
 def test_audit_rejects_path_traversal_and_reports_missing_file(tmp_path) -> None:
     image_root = tmp_path / "images"
     image_root.mkdir()
