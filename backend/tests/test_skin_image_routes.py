@@ -136,7 +136,9 @@ def test_admin_governance_reports_aggregate_image_storage_states(
     records = unresolved.json()
     assert {record["storage_status"] for record in records} == {"unknown", "pending_upload"}
     assert all(record["automatic_cleanup_blocked"] is True for record in records)
+    assert all(record["age_seconds"] >= 0 for record in records)
     assert all("object_key" not in record and "image_sha256" not in record for record in records)
+    assert all("patient_id" not in record and "user_id" not in record for record in records)
 
 
 def test_patient_cannot_read_admin_storage_governance_metrics(client: TestClient) -> None:
