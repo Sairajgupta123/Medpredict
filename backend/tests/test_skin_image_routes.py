@@ -2290,3 +2290,173 @@ def test_storage_readiness_never_enables_skin_disease_inference(
     assert body["disease_prediction_performed"] is False
     assert body["clinical_validation_status"] == "not_established"
 
+
+
+def _create_active_patient_for_intake() -> tuple[str, UUID]:
+    """Create an active patient and return its bearer token and database ID."""
+    db = TestingSessionLocal()
+    try:
+        patient = User(
+            email=f"skin-intake-upload-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+            is_active=True,
+            email_verified=True,
+        )
+        db.add(patient)
+        db.commit()
+        return create_access_token(patient.id), patient.id
+    finally:
+        db.close()
+
+
+def _valid_skin_image_upload() -> tuple[str, bytes, str]:
+    output = BytesIO()
+    with Image.new("RGB", (256, 256), (110, 80, 70)) as source:
+        source.save(output, format="PNG")
+    return "skin.png", output.getvalue(), "image/png"
+
+
+def _skin_image_consent_form() -> dict[str, str]:
+    return {
+        "processing_consent": "true",
+        "history_consent": "true",
+        "review_consent": "true",
+        "processing_policy_version": "processing-v1",
+        "history_policy_version": "history-v1",
+        "review_policy_version": "review-v1",
+    }
+
+
+def test_skin_image_intake_persists_stored_state_after_private_upload(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A confirmed private PUT is reflected in the row and safe API response."""
+    from types import SimpleNamespace
+
+    import app.api.v1.skin_images as skin_images_module
+
+    token, patient_id = _create_active_patient_for_intake()
+    monkeypatch.setattr(
+        skin_images_module,
+        "get_settings",
+        lambda: SimpleNamespace(skin_image_retention_days=30),
+    )
+
+    class SuccessfulPrivateStorage:
+        def __init__(self) -> None:
+            self.uploads: list[tuple[str, bytes, str]] = []
+
+        def put_private(self, object_key: str, content: bytes, content_type: str) -> None:
+            self.uploads.append((object_key, content, content_type))
+
+    storage = SuccessfulPrivateStorage()
+    monkeypatch.setattr(skin_images_module, "build_skin_image_storage", lambda: storage)
+    filename, content, content_type = _valid_skin_image_upload()
+
+    response = client.post(
+        "/api/v1/skin-images/intake",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"image": (filename, content, content_type)},
+        data=_skin_image_consent_form(),
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["storage_status"] == "stored"
+    assert body["disease_prediction_performed"] is False
+    assert body["clinical_interpretation_performed"] is False
+    assert "object_key" not in body
+    assert len(storage.uploads) == 1
+    assert storage.uploads[0][1]
+    assert storage.uploads[0][2] == "image/png"
+
+    db = TestingSessionLocal()
+    try:
+        prediction = db.query(Prediction).filter_by(
+            id=UUID(body["prediction_id"]), user_id=patient_id
+        ).one()
+        image_record = db.query(SkinImageAnalysis).filter_by(
+            prediction_id=prediction.id
+        ).one()
+        assert image_record.storage_status == "stored"
+        assert image_record.retention_expires_at is not None
+        assert image_record.object_key not in str(body)
+        consent_actions = db.query(PredictionConsentEvent).filter_by(
+            prediction_id=prediction.id
+        ).all()
+        assert {(event.purpose, event.action) for event in consent_actions} == {
+            ("skin_image_processing", "granted"),
+            ("skin_image_history", "granted"),
+            ("skin_image_review", "granted"),
+        }
+    finally:
+        db.close()
+
+
+def test_skin_image_intake_keeps_unknown_state_when_private_put_times_out(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A timed-out PUT may finish remotely, so cleanup must remain blocked."""
+    from types import SimpleNamespace
+
+    import app.api.v1.skin_images as skin_images_module
+
+    token, patient_id = _create_active_patient_for_intake()
+    monkeypatch.setattr(
+        skin_images_module,
+        "get_settings",
+        lambda: SimpleNamespace(skin_image_retention_days=30),
+    )
+
+    class TimedOutPrivateStorage:
+        def put_private(self, object_key: str, content: bytes, content_type: str) -> None:
+            raise TimeoutError("simulated provider response timeout")
+
+    monkeypatch.setattr(
+        skin_images_module,
+        "build_skin_image_storage",
+        lambda: TimedOutPrivateStorage(),
+    )
+    filename, content, content_type = _valid_skin_image_upload()
+
+    response = client.post(
+        "/api/v1/skin-images/intake",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"image": (filename, content, content_type)},
+        data=_skin_image_consent_form(),
+    )
+
+    assert response.status_code == 503
+    assert "unknown" in response.json()["detail"].lower()
+    assert "object_key" not in response.json()
+
+    db = TestingSessionLocal()
+    try:
+        prediction = db.query(Prediction).filter_by(user_id=patient_id).one()
+        image_record = db.query(SkinImageAnalysis).filter_by(
+            prediction_id=prediction.id
+        ).one()
+        assert image_record.storage_status == "unknown"
+        assert image_record.retention_expires_at is not None
+        # Unresolved provider outcomes are deliberately excluded from automatic
+        # retention deletion until an administrator reconciles the object.
+        from app.services.prediction_history import list_expired_skin_image_records
+
+        assert list_expired_skin_image_records(
+            db,
+            as_of=datetime.now(timezone.utc) + timedelta(days=31),
+            limit=10,
+        ) == []
+        consent_actions = db.query(PredictionConsentEvent).filter_by(
+            prediction_id=prediction.id
+        ).all()
+        assert {(event.purpose, event.action) for event in consent_actions} == {
+            ("skin_image_processing", "granted"),
+            ("skin_image_history", "granted"),
+            ("skin_image_review", "granted"),
+        }
+    finally:
+        db.close()
