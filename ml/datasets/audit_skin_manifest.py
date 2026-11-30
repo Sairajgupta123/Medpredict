@@ -371,6 +371,24 @@ def main() -> None:
         action="store_true",
         help="Enable bounded perceptual-hash screening; candidates require human review",
     )
+    parser.add_argument(
+        "--near-duplicate-max-images",
+        type=int,
+        default=2_000,
+        help="Maximum images to hash for near-duplicate screening (default: 2000)",
+    )
+    parser.add_argument(
+        "--near-duplicate-max-comparisons",
+        type=int,
+        default=1_000_000,
+        help="Maximum pair comparisons (default: 1000000)",
+    )
+    parser.add_argument(
+        "--near-duplicate-distance-threshold",
+        type=int,
+        default=6,
+        help="64-bit difference-hash Hamming distance threshold (default: 6)",
+    )
     args = parser.parse_args()
 
     report = audit_skin_manifest(
@@ -378,6 +396,9 @@ def main() -> None:
         args.image_root,
         inspect_images=not args.metadata_only,
         inspect_near_duplicates=args.near_duplicate_screening,
+        near_duplicate_max_images=args.near_duplicate_max_images,
+        near_duplicate_max_comparisons=args.near_duplicate_max_comparisons,
+        near_duplicate_distance_threshold=args.near_duplicate_distance_threshold,
     )
     rendered = json.dumps(report, indent=2, ensure_ascii=False)
     if args.output:
