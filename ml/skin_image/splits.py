@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from pandas.api.types import is_integer_dtype
 from sklearn.model_selection import GroupShuffleSplit
 
 
@@ -84,6 +85,10 @@ def patient_grouped_split(
         raise ValueError("Cannot split an empty manifest")
     if not manifest.index.is_unique:
         raise ValueError("Manifest index must contain unique row identifiers")
+    if not is_integer_dtype(manifest.index.dtype) or pd.api.types.is_bool_dtype(
+        manifest.index.dtype
+    ):
+        raise ValueError("Manifest index must contain integer row identifiers")
 
     group_series = manifest[patient_column].fillna("").astype(str).str.strip()
     label_series = manifest[label_column].fillna("").astype(str).str.strip()
