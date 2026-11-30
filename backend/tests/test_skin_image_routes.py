@@ -1298,6 +1298,43 @@ def test_review_audit_is_scoped_and_pagination_is_bounded(
         assert "patient_email" not in item
         assert "image_bytes" not in item
 
+def test_skin_image_storage_audit_events_reject_orm_updates_and_deletes() -> None:
+    """Normal ORM writes cannot rewrite or erase storage reconciliation history."""
+    db = TestingSessionLocal()
+    event_id = uuid4()
+    original_reason = "Provider metadata confirmed no object exists."
+    try:
+        audit_event = SkinImageStorageEvent(
+            id=event_id,
+            image_analysis_id=uuid4(),
+            operator_identity="admin@example.test",
+            event_type="verified_absent",
+            previous_status="unknown",
+            resulting_status="failed",
+            evidence_type="provider_head",
+            reason=original_reason,
+        )
+        db.add(audit_event)
+        db.commit()
+
+        audit_event.reason = "Attempted audit rewrite."
+        with pytest.raises(ValueError, match="audit events are immutable"):
+            db.flush()
+        db.rollback()
+
+        persisted = db.get(SkinImageStorageEvent, event_id)
+        assert persisted is not None
+        assert persisted.reason == original_reason
+
+        db.delete(persisted)
+        with pytest.raises(ValueError, match="cannot be deleted"):
+            db.flush()
+        db.rollback()
+        assert db.get(SkinImageStorageEvent, event_id) is not None
+    finally:
+        db.close()
+
+
 def test_skin_image_intake_requires_each_separate_consent(
     client: TestClient,
 ) -> None:
