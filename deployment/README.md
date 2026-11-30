@@ -386,7 +386,7 @@ following:
       client-supplied) `X-Forwarded-Proto`, preserve the canonical `Host`, and accept
       forwarded headers only from known proxy hops; verify same-origin checks over HTTPS.
 - [ ] Configure trusted-ingress IP/network rate limiting, schedule the daily
-      `python -m app.workers.auth_rate_limit_cleanup` job, and monitor abuse; complete
+      `bash deployment/run-worker.sh auth-rate-limit-cleanup` job, and monitor abuse; complete
       account recovery, email verification,
       and a reviewed token refresh/revocation design.
 - [ ] If image intake is enabled, configure a private encrypted object bucket, public
