@@ -59,7 +59,6 @@ def list_unresolved_skin_image_storage(
     return [
         {
             "image_record_id": str(record.id),
-            "prediction_id": str(record.prediction_id),
             "storage_status": record.storage_status,
             "created_at": record.created_at,
             "retention_expires_at": record.retention_expires_at,
