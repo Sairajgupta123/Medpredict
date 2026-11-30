@@ -139,6 +139,7 @@ def test_admin_governance_reports_aggregate_image_storage_states(
     assert all(record["age_seconds"] >= 0 for record in records)
     assert all("object_key" not in record and "image_sha256" not in record for record in records)
     assert all("patient_id" not in record and "user_id" not in record for record in records)
+    assert all("prediction_id" not in record for record in records)
 
 
 def test_patient_cannot_read_admin_storage_governance_metrics(client: TestClient) -> None:
