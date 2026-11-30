@@ -1,5 +1,7 @@
 """Tests for fail-closed private skin-image storage contract."""
 
+import base64
+import hashlib
 from uuid import UUID
 
 import pytest
@@ -74,6 +76,9 @@ class _FakeS3Client:
             "Metadata": stored["Metadata"],
             "ContentType": stored["ContentType"],
             "ContentLength": len(stored["Body"]),
+            "ChecksumSHA256": base64.b64encode(
+                hashlib.sha256(stored["Body"]).digest()
+            ).decode("ascii"),
         }
 
     def delete_object(self, *, Bucket: str, Key: str) -> None:
@@ -319,8 +324,6 @@ def test_s3_adapter_rejects_non_advancing_version_pagination() -> None:
 
 
 def test_s3_head_verification_checks_digest_type_and_size_without_downloading() -> None:
-    import hashlib
-
     from app.services.skin_image_storage import S3PrivateSkinImageStorage
 
     client = _FakeS3Client()
@@ -336,8 +339,6 @@ def test_s3_head_verification_checks_digest_type_and_size_without_downloading() 
 
 
 def test_s3_head_verification_rejects_mismatched_metadata() -> None:
-    import hashlib
-
     from app.services.skin_image_storage import (
         S3PrivateSkinImageStorage,
         SkinImageStorageIntegrityError,
