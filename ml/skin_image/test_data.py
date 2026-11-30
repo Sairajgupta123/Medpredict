@@ -32,6 +32,18 @@ def test_patient_grouped_split_has_no_overlap_and_is_deterministic() -> None:
     assert not (groups[1] & groups[2])
 
 
+def test_patient_grouped_split_rejects_duplicate_manifest_index() -> None:
+    frame = pd.DataFrame(
+        {
+            "patient_id": ["p1", "p2", "p3", "p4"],
+            "label": ["A", "B", "A", "B"],
+        },
+        index=[10, 10, 20, 30],
+    )
+    with pytest.raises(ValueError, match="index must contain unique"):
+        patient_grouped_split(frame)
+
+
 def test_patient_grouped_split_rejects_missing_patient_ids() -> None:
     frame = pd.DataFrame({"patient_id": ["p1", "", "p2"], "label": ["A", "A", "B"]})
     with pytest.raises(ValueError, match="nonblank"):
