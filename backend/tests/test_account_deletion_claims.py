@@ -361,7 +361,6 @@ def test_account_deletion_storage_failure_keeps_health_rows_for_retry() -> None:
 
 def test_account_deletion_batch_uses_bounded_lookahead_for_backlog(monkeypatch) -> None:
     """The worker should signal remaining eligible work without claiming it."""
-    from app import workers
     from app.workers import account_deletion
 
     Base.metadata.create_all(bind=engine)
