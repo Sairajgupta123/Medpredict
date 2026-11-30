@@ -79,11 +79,35 @@ def get_owned_prediction(db: Session, user_id: UUID, prediction_id: UUID) -> Pre
     return prediction
 
 
+def get_owned_prediction_for_update(
+    db: Session, user_id: UUID, prediction_id: UUID
+) -> Prediction:
+    """Resolve and lock an owned prediction before changing its privacy state.
+
+    The parent-row lock serializes consent changes and history deletion, including
+    text-only predictions that do not have a SkinImageAnalysis row to lock.
+    """
+    prediction = db.scalar(
+        select(Prediction)
+        .where(
+            Prediction.id == prediction_id,
+            Prediction.user_id == user_id,
+        )
+        .with_for_update()
+    )
+    if prediction is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Prediction history item not found.",
+        )
+    return prediction
+
+
 def revoke_text_history_consent(
     db: Session, user_id: UUID, prediction_id: UUID
 ) -> Prediction:
     """Revoke text retention and remove retained free text and result details."""
-    prediction = get_owned_prediction(db, user_id, prediction_id)
+    prediction = get_owned_prediction_for_update(db, user_id, prediction_id)
     if prediction.modality != "text":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -143,7 +167,7 @@ def delete_user_history_item(
     succeeds but a later DB commit fails, the next attempt safely repeats the
     idempotent object deletion before removing the database record.
     """
-    prediction = get_owned_prediction(db, user_id, prediction_id)
+    prediction = get_owned_prediction_for_update(db, user_id, prediction_id)
     # Lock against reviewer reads/assignments before marking the object pending.
     image_record = db.scalar(
         select(SkinImageAnalysis)
@@ -279,7 +303,7 @@ def record_skin_image_consent_decision(
     Processing consent, history-retention consent and human-review consent are
     intentionally independent. Callers must invoke this only after a clear user action.
     """
-    prediction = get_owned_prediction(db, user_id, prediction_id)
+    prediction = get_owned_prediction_for_update(db, user_id, prediction_id)
     if prediction.modality not in {"skin_image", "combined"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -380,7 +404,7 @@ def set_skin_image_retention_expiry(
     The caller supplies the expiry and policy version; this service deliberately
     does not invent a medical-image retention duration.
     """
-    prediction = get_owned_prediction(db, user_id, prediction_id)
+    prediction = get_owned_prediction_for_update(db, user_id, prediction_id)
     if prediction.modality not in {"skin_image", "combined"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -492,7 +516,7 @@ def revoke_skin_image_history_consent(
     The image row is retained as a minimal audit/reconciliation record with a
     deleted state; its private object key is never returned by API schemas.
     """
-    prediction = get_owned_prediction(db, user_id, prediction_id)
+    prediction = get_owned_prediction_for_update(db, user_id, prediction_id)
     if prediction.modality not in {"skin_image", "combined"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
