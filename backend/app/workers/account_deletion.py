@@ -107,7 +107,10 @@ def process_deletion_request(db, request_id: UUID, storage, *, claim_token: UUID
     db.commit()
 
     predictions = list(db.scalars(
-        select(Prediction).where(Prediction.user_id == user.id).order_by(Prediction.id)
+        select(Prediction)
+        .where(Prediction.user_id == user.id)
+        .order_by(Prediction.id)
+        .with_for_update()
     ).all())
     prediction_ids = [item.id for item in predictions]
     images = []
