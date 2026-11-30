@@ -197,6 +197,11 @@ def audit_skin_manifest(
         blockers.append("image_paths_missing")
     if frame["label"].eq("").any():
         blockers.append("labels_missing")
+    if (
+        "lesion_id" in report
+        and report["lesion_id"]["groups_with_multiple_labels"] > 0
+    ):
+        blockers.append("lesion_groups_have_conflicting_labels")
     if report["content_duplicates"]["duplicate_content_groups"]:
         blockers.append("duplicate_image_content_may_cause_data_leakage")
     if report["content_duplicates"]["duplicate_groups_with_conflicting_labels"]:
