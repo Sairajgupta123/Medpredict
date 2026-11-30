@@ -11,6 +11,8 @@ from app.models.catalog import CatalogReviewEvent, Disease, DiseaseSymptom, Symp
 from app.models.prediction import SkinImageAnalysis, SkinImageReviewEvent
 from app.models.skin_image_storage_event import SkinImageStorageEvent
 from app.services.prediction_history import has_active_skin_image_consent
+from app.services.skin_image_storage import DisabledSkinImageStorage, SkinImageStorageIntegrityError
+from app.services.skin_image_storage_factory import build_skin_image_storage
 from app.models.user import RoleProvisioningEvent, User
 from app.models.reviewer_scope import CatalogReviewerScope, CatalogReviewerScopeEvent
 from app.models.knowledge import MedicalReference, MedicalReferenceEvent
@@ -75,6 +77,89 @@ def list_unresolved_skin_image_storage(
         }
         for record in records
     ]
+
+
+
+
+@router.post("/skin-image-storage/{image_record_id}/verify")
+def verify_unresolved_skin_image_storage(
+    image_record_id: UUID,
+    administrator: Administrator,
+    db: DbSession,
+    reason: str = Query(min_length=8, max_length=500),
+) -> dict:
+    """Reconcile an ambiguous upload only when private object metadata matches.
+
+    A not-found observation never marks an upload failed: an earlier PUT may
+    still complete after the HEAD request. Only a positive digest/type/size
+    match can transition the record to stored.
+    """
+    image_record = db.scalar(
+        select(SkinImageAnalysis)
+        .where(
+            SkinImageAnalysis.id == image_record_id,
+            SkinImageAnalysis.storage_status.in_(("pending_upload", "unknown")),
+        )
+        .with_for_update()
+    )
+    if image_record is None:
+        raise HTTPException(status_code=404, detail="Unresolved image upload not found.")
+
+    try:
+        storage = build_skin_image_storage()
+        if isinstance(storage, DisabledSkinImageStorage):
+            raise RuntimeError("Private image storage is not configured.")
+        present = storage.verify_private(
+            image_record.object_key,
+            expected_sha256=image_record.image_sha256,
+            expected_content_type=image_record.content_type,
+        )
+    except SkinImageStorageIntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Stored object metadata failed integrity verification; upload remains unresolved.",
+        ) from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Private storage verification is unavailable; upload remains unresolved.",
+        ) from exc
+
+    previous_status = image_record.storage_status
+    if present:
+        image_record.storage_status = "stored"
+        event_type = "verified_present"
+        resulting_status = "stored"
+        evidence_type = "s3_head_sha256_content_type_size"
+        message = "Private image object verified and marked stored."
+    else:
+        event_type = "verified_absent"
+        resulting_status = previous_status
+        evidence_type = "s3_head_not_found_observation"
+        message = (
+            "Object was not visible during verification. Upload remains unresolved "
+            "because a delayed storage write cannot be ruled out."
+        )
+
+    db.add(SkinImageStorageEvent(
+        image_analysis_id=image_record.id,
+        operator_identity=str(administrator.id),
+        event_type=event_type,
+        previous_status=previous_status,
+        resulting_status=resulting_status,
+        evidence_type=evidence_type,
+        reason=reason.strip(),
+    ))
+    db.commit()
+    return {
+        "image_record_id": str(image_record.id),
+        "storage_status": resulting_status,
+        "verified_present": present,
+        "automatic_cleanup_blocked": not present,
+        "message": message,
+    }
 
 
 @router.get("/skin-image-storage/history")
