@@ -79,10 +79,16 @@ python -m ml.datasets.audit_skin_manifest --manifest path/to/manifest.csv --imag
 ```
 
 The audit checks missing/duplicate manifest values, patient/lesion group counts, path traversal,
-missing files, image decoding, supported formats and exact duplicate image content. It adds an
+missing files, image decoding, supported formats and exact duplicate image content. Optional,
+bounded perceptual-hash screening can be enabled with
+`--near-duplicate-screening`. It reports candidate pairs/groups without exposing image paths or
+identifiers; these are screening candidates, not proof of duplicate records, and require human review.
+The scan stops at its configured comparison limit and blocks reviewer sign-off if it cannot complete.
+The perceptual screen is not enabled by default and does not replace source-level review. It adds an
 aggregate `training_readiness` section that blocks reviewer sign-off when patient grouping is
-missing, any class has fewer than three distinct patients, files are invalid, or exact duplicate
-image content is present. Its JSON output excludes raw image paths and group identifiers. A passing
+missing, any class has fewer than three distinct patients, files are invalid, exact duplicate image
+content is present, or an enabled near-duplicate screen finds candidates. Its JSON output excludes
+raw image paths and group identifiers. A passing
 technical audit is not automatic training approval and does not verify source authenticity, license,
 diagnostic labels, skin-tone coverage or clinical suitability. Training is separately blocked unless
 `ml/skin_image.train` receives a private registry file and exact dataset ID with approved license,
