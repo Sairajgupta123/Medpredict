@@ -93,7 +93,9 @@ def _user_headers(role: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_image_intake_rechecks_patient_activation_under_row_lock() -> None:
+def test_image_intake_rechecks_patient_activation_under_row_lock(
+    client: TestClient,
+) -> None:
     db = TestingSessionLocal()
     try:
         patient = User(
