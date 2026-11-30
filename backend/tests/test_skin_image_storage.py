@@ -381,3 +381,24 @@ def test_s3_head_verification_treats_only_not_found_as_absence() -> None:
         expected_sha256="a" * 64,
         expected_content_type="image/jpeg",
     ) is False
+
+
+def test_s3_head_verification_does_not_treat_access_denied_as_missing() -> None:
+    from app.services.skin_image_storage import S3PrivateSkinImageStorage
+
+    class AccessDeniedClient(_FakeS3Client):
+        def head_object(self, *, Bucket: str, Key: str):
+            class AccessDenied(Exception):
+                response = {
+                    "Error": {"Code": "403"},
+                    "ResponseMetadata": {"HTTPStatusCode": 403},
+                }
+            raise AccessDenied()
+
+    storage = S3PrivateSkinImageStorage(client=AccessDeniedClient(), bucket="private")
+    with pytest.raises(Exception):
+        storage.verify_private(
+            "skin-images/00000000000000000000000000000012.jpg",
+            expected_sha256="c" * 64,
+            expected_content_type="image/jpeg",
+        )
