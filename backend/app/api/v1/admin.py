@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from app.api.dependencies import Administrator, DbSession
 from app.models.catalog import CatalogReviewEvent, Disease, DiseaseSymptom, Symptom
 from app.models.prediction import SkinImageAnalysis, SkinImageReviewEvent
+from app.models.skin_image_storage_event import SkinImageStorageEvent
 from app.services.prediction_history import has_active_skin_image_consent
 from app.models.user import RoleProvisioningEvent, User
 from app.models.reviewer_scope import CatalogReviewerScope, CatalogReviewerScopeEvent
@@ -73,6 +74,43 @@ def list_unresolved_skin_image_storage(
             "automatic_cleanup_blocked": True,
         }
         for record in records
+    ]
+
+
+@router.get("/skin-image-storage/history")
+def list_skin_image_storage_history(
+    administrator: Administrator,
+    db: DbSession,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> list[dict]:
+    """Return append-only storage reconciliation history to administrators.
+
+    This endpoint exposes operational audit metadata only; it never returns
+    object keys, hashes, image bytes, prediction IDs, or patient identifiers.
+    """
+    events = db.scalars(
+        select(SkinImageStorageEvent)
+        .order_by(
+            SkinImageStorageEvent.created_at.desc(),
+            SkinImageStorageEvent.id.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "event_id": str(event.id),
+            "image_record_id": str(event.image_analysis_id),
+            "operator_identity": event.operator_identity,
+            "event_type": event.event_type,
+            "previous_status": event.previous_status,
+            "resulting_status": event.resulting_status,
+            "evidence_type": event.evidence_type,
+            "reason": event.reason,
+            "created_at": event.created_at,
+        }
+        for event in events
     ]
 
 
