@@ -5,7 +5,7 @@ umask 077
 : "${PGPASSFILE:?Set PGPASSFILE to a protected PostgreSQL password file}"
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
-if [[ "$DATABASE_URL" == *"://"* && "$DATABASE_URL" == *"://*:*@"* ]]; then
+if [[ "$DATABASE_URL" =~ ://[^/@]+:[^/@]*@ ]]; then
   echo "Refusing DATABASE_URL containing an inline password; use PGPASSFILE." >&2; exit 2
 fi
 if ! [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] || (( RETENTION_DAYS < 1 || RETENTION_DAYS > 3650 )); then
