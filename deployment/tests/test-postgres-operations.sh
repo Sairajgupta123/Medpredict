@@ -5,7 +5,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/backups"
 export PATH="$TMP/bin:$PATH"
-export DATABASE_URL='postgresql://backup_user@localhost:5432/medipredict'
+export DATABASE_URL='postgresql://backup_user@localhost:5432/medipredict?sslmode=require'
 export PGPASSFILE="$TMP/pgpass"
 export BACKUP_DIR="$TMP/backups"
 export RESTORE_LOG="$TMP/restore.log"
@@ -55,12 +55,24 @@ fi
 
 # Neither backup nor restore may accept inline database passwords.
 export BACKUP_DIR="$TMP/inline-password-backups"
-if DATABASE_URL='postgresql://backup_user:do-not-log@localhost:5432/medipredict' bash "$ROOT/postgres-backup.sh" >/dev/null 2>&1; then
+if DATABASE_URL='postgresql://backup_user:do-not-log@localhost:5432/medipredict?sslmode=require' bash "$ROOT/postgres-backup.sh" >/dev/null 2>&1; then
   echo "Backup unexpectedly accepted an inline database password." >&2; exit 1
 fi
 [[ ! -e "$BACKUP_DIR" ]]
-if DATABASE_URL='postgresql://restore_user:do-not-log@localhost:5432/medipredict_restore' ALLOW_DATABASE_RESTORE=YES BACKUP_FILE="${archives[0]}" bash "$ROOT/postgres-restore.sh" >/dev/null 2>&1; then
+if DATABASE_URL='postgresql://restore_user:do-not-log@localhost:5432/medipredict_restore?sslmode=require' ALLOW_DATABASE_RESTORE=YES BACKUP_FILE="${archives[0]}" bash "$ROOT/postgres-restore.sh" >/dev/null 2>&1; then
   echo "Restore unexpectedly accepted an inline database password." >&2; exit 1
+fi
+[[ ! -e "$RESTORE_LOG" ]]
+export BACKUP_DIR="$TMP/backups"
+
+# Both operational scripts must refuse PostgreSQL connections without TLS.
+export BACKUP_DIR="$TMP/no-tls-backups"
+if DATABASE_URL='postgresql://backup_user@localhost:5432/medipredict?sslmode=disable' bash "$ROOT/postgres-backup.sh" >/dev/null 2>&1; then
+  echo "Backup unexpectedly accepted a non-TLS database URL." >&2; exit 1
+fi
+[[ ! -e "$BACKUP_DIR" ]]
+if DATABASE_URL='postgresql://restore_user@localhost:5432/medipredict_restore?sslmode=disable' ALLOW_DATABASE_RESTORE=YES BACKUP_FILE="${archives[0]}" bash "$ROOT/postgres-restore.sh" >/dev/null 2>&1; then
+  echo "Restore unexpectedly accepted a non-TLS database URL." >&2; exit 1
 fi
 [[ ! -e "$RESTORE_LOG" ]]
 export BACKUP_DIR="$TMP/backups"
