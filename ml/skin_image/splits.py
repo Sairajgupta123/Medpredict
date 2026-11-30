@@ -82,6 +82,8 @@ def patient_grouped_split(
         )
     if manifest.empty:
         raise ValueError("Cannot split an empty manifest")
+    if not manifest.index.is_unique:
+        raise ValueError("Manifest index must contain unique row identifiers")
 
     group_series = manifest[patient_column].fillna("").astype(str).str.strip()
     label_series = manifest[label_column].fillna("").astype(str).str.strip()
