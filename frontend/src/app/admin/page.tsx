@@ -180,6 +180,34 @@ async function revokeReviewerScope(formData: FormData) {
   redirect("/admin?scope_updated=revoked");
 }
 
+async function verifyUnresolvedUpload(formData: FormData) {
+  "use server";
+  const token = await requireAdminToken();
+  const imageRecordId = String(formData.get("image_record_id") ?? "");
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(imageRecordId) ||
+    reason.length < 8 ||
+    reason.length > 500
+  ) redirect("/admin?storage_error=invalid");
+
+  const query = new URLSearchParams({ reason });
+  const response = await fetch(
+    `${API_BASE_URL}/admin/skin-image-storage/${encodeURIComponent(imageRecordId)}/verify?${query.toString()}`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8_000),
+    },
+  );
+  if (response.status === 409) redirect("/admin?storage_error=integrity");
+  if (response.status === 503) redirect("/admin?storage_error=unavailable");
+  if (!response.ok) redirect("/admin?storage_error=verify");
+  revalidatePath("/admin");
+  redirect("/admin?storage_updated=verified");
+}
+
 type AdminPageProps = {
   searchParams: Promise<{
     scope_updated?: string;
@@ -187,6 +215,8 @@ type AdminPageProps = {
     reference_updated?: string;
     reference_error?: string;
     reference_history?: string;
+    storage_updated?: string;
+    storage_error?: string;
   }>;
 };
 
@@ -206,7 +236,7 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
   const unresolvedUploadsAvailable = unresolvedUploadsResponse.ok;
   const unresolvedUploads = unresolvedUploadsAvailable
     ? await unresolvedUploadsResponse.json() as Array<{
-        image_record_id: string; prediction_id: string; storage_status: string;
+        image_record_id: string; storage_status: string;
         created_at: string; retention_expires_at: string | null; age_seconds: number;
         automatic_cleanup_blocked: boolean;
       }>
@@ -241,6 +271,15 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
     getGovernanceOverview(),
     getReviewerScopeGovernance(),
   ]);
+
+  const storageError = params.storage_error
+    ? ({
+        invalid: "Enter a valid image record and an audit reason of at least eight characters.",
+        integrity: "The object-store metadata did not match. The upload remains unresolved.",
+        unavailable: "Private storage could not be checked. The upload remains unresolved.",
+        verify: "The upload could not be verified. No storage state was changed.",
+      } as Record<string, string>)[params.storage_error] ?? "The storage verification operation failed."
+    : null;
 
   const referenceError = params.reference_error
     ? ({
@@ -282,6 +321,8 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
         {scopeData.error && <div className="review-alert" role="alert">{scopeData.error}</div>}
         {scopeError && <div className="review-alert" role="alert">{scopeError}</div>}
         {referenceError && <div className="review-alert" role="alert">{referenceError}</div>}
+        {storageError && <div className="review-alert" role="alert">{storageError}</div>}
+        {params.storage_updated && <div className="review-alert review-alert-success" role="status">Storage metadata verified. Refresh the queue to see the updated lifecycle state.</div>}
         {params.reference_updated && <div className="review-alert review-alert-success" role="status">Medical source metadata created as a draft.</div>}
         {params.scope_updated && (
           <div className="review-alert review-alert-success" role="status">
@@ -374,6 +415,13 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
                     <p className="admin-scope-hint">Created: {new Date(upload.created_at).toLocaleString()}</p>
                     <p className="admin-scope-hint">Retention expiry: {upload.retention_expires_at ? new Date(upload.retention_expires_at).toLocaleString() : "Not set"}</p>
                     <p className="admin-scope-hint">Automatic cleanup: blocked</p>
+                    <form action={verifyUnresolvedUpload} className="admin-scope-form">
+                      <input type="hidden" name="image_record_id" value={upload.image_record_id} />
+                      <label>Verification audit reason
+                        <input name="reason" type="text" minLength={8} maxLength={500} required placeholder="Explain why this object was checked" />
+                      </label>
+                      <button type="submit" className="button button-secondary">Verify private object metadata</button>
+                    </form>
                   </article>
                 ))}
               </div>
