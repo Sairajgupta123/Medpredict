@@ -310,25 +310,28 @@ def intake_skin_image(
         # The object may have been written while its DB status failed to commit.
         # Best-effort cleanup prevents an untracked private object; durable
         # reconciliation remains necessary for an outage during this cleanup.
-        cleanup_succeeded = False
         try:
             storage.delete_private(object_key)
-            cleanup_succeeded = True
         except Exception:
-            cleanup_succeeded = False
-        if not cleanup_succeeded:
-            # Best-effort durable marker for an object that may still exist.
-            try:
-                image_record = db.scalar(
-                    select(SkinImageAnalysis).where(
-                        SkinImageAnalysis.object_key == object_key
-                    )
+            # A failed cleanup leaves the remote object outcome uncertain.
+            pass
+
+        # The failed DB commit may have reached PostgreSQL even when the client
+        # observed an error. Cleanup may also have succeeded or timed out. In
+        # every case, never assume either side's final state: persist an
+        # unresolved marker so reconciliation, not automatic retention, owns
+        # the next decision.
+        try:
+            image_record = db.scalar(
+                select(SkinImageAnalysis).where(
+                    SkinImageAnalysis.object_key == object_key
                 )
-                if image_record is not None:
-                    image_record.storage_status = "unknown"
-                    db.commit()
-            except Exception:
-                db.rollback()
+            )
+            if image_record is not None:
+                image_record.storage_status = "unknown"
+                db.commit()
+        except Exception:
+            db.rollback()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Image storage confirmation failed; the request needs operational reconciliation.",
