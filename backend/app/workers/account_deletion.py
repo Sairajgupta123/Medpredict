@@ -186,7 +186,9 @@ def process_deletion_request(db, request_id: UUID, storage, *, claim_token: UUID
             return False
         if image.storage_status == "deleted":
             continue
-        if image.storage_status not in {"stored", "deletion_pending"}:
+        # A failed upload has exited its put operation. Idempotent object
+        # deletion is safe even when the provider stored no bytes.
+        if image.storage_status not in {"stored", "failed", "deletion_pending"}:
             _release_for_retry(request, "image_storage_state_requires_reconciliation")
             db.commit()
             return False
