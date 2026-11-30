@@ -440,3 +440,25 @@ def test_s3_head_verification_rejects_checksum_mismatch_even_if_metadata_matches
             expected_sha256=hashlib.sha256(content).hexdigest(),
             expected_content_type="image/jpeg",
         )
+
+def test_s3_unversioned_delete_checks_bucket_versioning_permission() -> None:
+    from app.services.skin_image_storage import S3PrivateSkinImageStorage
+
+    class UnversionedClient(_FakeS3Client):
+        def __init__(self) -> None:
+            super().__init__()
+            self.versioning_checks: list[str] = []
+
+        def get_bucket_versioning(self, *, Bucket: str) -> dict[str, str]:
+            self.versioning_checks.append(Bucket)
+            return {}
+
+    client = UnversionedClient()
+    storage = S3PrivateSkinImageStorage(client=client, bucket="private")
+    key = "skin-images/0123456789abcdef0123456789abcdef.jpg"
+
+    storage.delete_private(key)
+
+    assert client.versioning_checks == ["private"]
+    assert client.deleted == [key]
+
