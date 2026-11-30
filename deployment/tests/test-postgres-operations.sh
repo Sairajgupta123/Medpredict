@@ -63,6 +63,7 @@ if DATABASE_URL='postgresql://restore_user:do-not-log@localhost:5432/medipredict
   echo "Restore unexpectedly accepted an inline database password." >&2; exit 1
 fi
 [[ ! -e "$RESTORE_LOG" ]]
+export BACKUP_DIR="$TMP/backups"
 
 # A non-empty restore target must be rejected before pg_restore is invoked.
 if FAKE_PSQL_OBJECTS=2 ALLOW_DATABASE_RESTORE=YES BACKUP_FILE="${archives[0]}" bash "$ROOT/postgres-restore.sh" >/dev/null 2>&1; then
