@@ -42,6 +42,34 @@ def test_audit_checks_images_groups_and_duplicate_content(tmp_path) -> None:
     assert "one.jpg" not in rendered
 
 
+
+def test_audit_blocks_conflicting_labels_within_same_lesion(tmp_path) -> None:
+    image_root = tmp_path / "images"
+    image_root.mkdir()
+    Image.new("RGB", (32, 32), color="red").save(image_root / "one.png")
+    Image.new("RGB", (32, 32), color="blue").save(image_root / "two.png")
+    manifest = tmp_path / "manifest.csv"
+    pd.DataFrame(
+        {
+            "image_id": ["i1", "i2"],
+            "image_path": ["one.png", "two.png"],
+            "label": ["label_a", "label_b"],
+            "patient_id": ["patient-1", "patient-1"],
+            "lesion_id": ["lesion-x", "lesion-x"],
+        }
+    ).to_csv(manifest, index=False)
+
+    report = audit_skin_manifest(manifest, image_root)
+
+    assert report["lesion_id"]["groups_with_multiple_labels"] == 1
+    assert "lesion_groups_have_conflicting_labels" in report[
+        "training_readiness"
+    ]["blocking_reasons"]
+    rendered = json.dumps(report)
+    assert "lesion-x" not in rendered
+    assert "patient-1" not in rendered
+
+
 def test_audit_rejects_path_traversal_and_reports_missing_file(tmp_path) -> None:
     image_root = tmp_path / "images"
     image_root.mkdir()
