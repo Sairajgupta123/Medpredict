@@ -270,11 +270,15 @@ def intake_skin_image(
     try:
         storage.put_private(object_key, validated.content, validated.content_type)
     except Exception as exc:
-        image_record.storage_status = "failed"
+        # A provider timeout or connection loss does not prove that the remote
+        # PUT failed: the object may still appear after this call raises. Keep
+        # the state unknown so deletion/retention workers cannot treat it as a
+        # terminal failed upload and race a late object write.
+        image_record.storage_status = "unknown"
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Private image storage failed. The intake record was retained for reconciliation.",
+            detail="Private image storage outcome is unknown. The intake record was retained for manual reconciliation.",
         ) from exc
 
     try:
@@ -300,7 +304,7 @@ def intake_skin_image(
                     )
                 )
                 if image_record is not None:
-                    image_record.storage_status = "failed"
+                    image_record.storage_status = "unknown"
                     db.commit()
             except Exception:
                 db.rollback()
