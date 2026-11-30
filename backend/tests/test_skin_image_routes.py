@@ -1320,6 +1320,57 @@ def test_skin_image_intake_requires_each_separate_consent(
     assert response.status_code == 422
     assert "Separate image-processing" in response.json()["detail"]
 
+def test_skin_image_intake_returns_503_when_storage_initialization_fails(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Storage SDK/configuration failures are controlled and create no intake rows."""
+    from types import SimpleNamespace
+
+    import app.api.v1.skin_images as skin_images_module
+
+    monkeypatch.setattr(
+        skin_images_module,
+        "get_settings",
+        lambda: SimpleNamespace(skin_image_retention_days=30),
+    )
+
+    def fail_storage_initialization():
+        raise RuntimeError("storage SDK configuration failed")
+
+    monkeypatch.setattr(
+        skin_images_module,
+        "build_skin_image_storage",
+        fail_storage_initialization,
+    )
+
+    image_buffer = BytesIO()
+    Image.new("RGB", (32, 32), color="red").save(image_buffer, format="PNG")
+    image_buffer.seek(0)
+    response = client.post(
+        "/api/v1/skin-images/intake",
+        headers=_user_headers("patient"),
+        files={"image": ("lesion.png", image_buffer.getvalue(), "image/png")},
+        data={
+            "processing_consent": "true",
+            "history_consent": "true",
+            "review_consent": "true",
+            "processing_policy_version": "processing-v1",
+            "history_policy_version": "history-v1",
+            "review_policy_version": "review-v1",
+        },
+    )
+
+    assert response.status_code == 503
+    assert "Private image storage is unavailable" in response.json()["detail"]
+    db = TestingSessionLocal()
+    try:
+        assert db.query(Prediction).count() == 0
+        assert db.query(SkinImageAnalysis).count() == 0
+    finally:
+        db.close()
+
+
 def test_skin_image_model_status_reports_inference_unavailable(
     client: TestClient,
 ) -> None:
