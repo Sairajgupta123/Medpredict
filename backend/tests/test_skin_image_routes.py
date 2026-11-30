@@ -93,6 +93,43 @@ def _user_headers(role: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def test_admin_governance_reports_aggregate_image_storage_states(
+    client: TestClient,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        patient = User(
+            email=f"storage-governance-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        db.add(patient)
+        db.flush()
+        for index, storage_status in enumerate(("unknown", "pending_upload", "stored")):
+            prediction = Prediction(user_id=patient.id, modality="skin_image")
+            db.add(prediction)
+            db.flush()
+            db.add(SkinImageAnalysis(
+                prediction_id=prediction.id,
+                object_key=f"skin-images/{uuid4().hex}.jpg",
+                content_type="image/jpeg",
+                image_sha256=f"{index + 1:x}" * 64,
+                storage_status=storage_status,
+            ))
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/admin/governance", headers=_admin_headers())
+
+    assert response.status_code == 200
+    assert response.json()["skin_image_storage"] == {
+        "unknown": 1,
+        "pending_upload": 1,
+        "stored": 1,
+    }
+
+
 def test_image_intake_rechecks_patient_activation_under_row_lock(
     client: TestClient,
 ) -> None:
