@@ -208,6 +208,27 @@ def test_failed_upload_is_reconciled_after_retention_deadline(
     assert actions == ["granted", "revoked"]
 
 
+def test_ambiguous_upload_outcome_is_not_retention_deleted(
+    db_session: Session,
+) -> None:
+    _, image = _expired_image(db_session)
+    image.storage_status = "unknown"
+    db_session.commit()
+    storage = FakeImageStorage()
+
+    result = purge_expired_skin_image_records(
+        db_session,
+        image_storage=storage,
+        as_of=datetime.now(timezone.utc),
+        limit=10,
+    )
+
+    db_session.refresh(image)
+    assert result == {"processed": 0, "deleted": 0, "failed": 0}
+    assert storage.deleted == []
+    assert image.storage_status == "unknown"
+
+
 def test_unexpired_image_is_not_deleted(db_session: Session) -> None:
     _, image = _expired_image(db_session)
     image.retention_expires_at = datetime.now(timezone.utc) + timedelta(days=1)
