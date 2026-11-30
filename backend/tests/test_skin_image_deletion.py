@@ -156,6 +156,38 @@ def test_history_deletion_is_blocked_while_image_upload_is_pending(
     assert storage.deleted == []
 
 
+def test_history_deletion_is_blocked_for_ambiguous_upload_outcome(
+    db_session: Session,
+) -> None:
+    user, prediction = _owned_image_history(db_session)
+    image = db_session.scalar(
+        select(SkinImageAnalysis).where(
+            SkinImageAnalysis.prediction_id == prediction.id
+        )
+    )
+    assert image is not None
+    image.storage_status = "unknown"
+    db_session.commit()
+    storage = FakePrivateStorage()
+
+    with pytest.raises(HTTPException) as error:
+        delete_user_history_item(
+            db_session, user.id, prediction.id, image_storage=storage
+        )
+
+    assert error.value.status_code == 409
+    db_session.expire_all()
+    assert db_session.get(Prediction, prediction.id) is not None
+    retained_image = db_session.scalar(
+        select(SkinImageAnalysis).where(
+            SkinImageAnalysis.prediction_id == prediction.id
+        )
+    )
+    assert retained_image is not None
+    assert retained_image.storage_status == "unknown"
+    assert storage.deleted == []
+
+
 def test_image_deletion_failure_keeps_durable_retry_marker(db_session: Session) -> None:
     user, prediction = _owned_image_history(db_session)
     storage = FakePrivateStorage(fail_once=True)
