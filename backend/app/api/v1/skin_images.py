@@ -131,12 +131,25 @@ class SkinImageModelStatusResponse(BaseModel):
 def read_skin_image_model_status() -> SkinImageModelStatusResponse:
     """Expose the current safe capability state without loading model artifacts."""
     settings = get_settings()
+    encryption = getattr(settings, "skin_image_s3_encryption", "AES256")
+    kms_key_id = getattr(settings, "skin_image_s3_kms_key_id", None)
+    endpoint_url = getattr(settings, "skin_image_s3_endpoint_url", None)
+    encryption_configured = (
+        encryption == "AES256" and not kms_key_id
+    ) or (
+        encryption == "aws:kms" and isinstance(kms_key_id, str) and bool(kms_key_id.strip())
+    )
+    endpoint_configured = endpoint_url is None or (
+        isinstance(endpoint_url, str) and endpoint_url.lower().startswith("https://")
+    )
     intake_configured = bool(
         isinstance(settings.skin_image_s3_bucket, str)
         and settings.skin_image_s3_bucket.strip()
         and isinstance(settings.skin_image_s3_region, str)
         and settings.skin_image_s3_region.strip()
         and settings.skin_image_retention_days is not None
+        and encryption_configured
+        and endpoint_configured
     )
     return SkinImageModelStatusResponse(
         image_intake_configured=intake_configured,
