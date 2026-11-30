@@ -11,6 +11,9 @@ fi
 if [[ "$DATABASE_URL" =~ ://[^/@]+:[^/@]*@ ]]; then
   echo "Refusing DATABASE_URL containing an inline password; use PGPASSFILE." >&2; exit 2
 fi
+if [[ ! "$DATABASE_URL" =~ [\?\&]sslmode=(require|verify-ca|verify-full)(\&|$) ]]; then
+  echo "Refusing DATABASE_URL without PostgreSQL TLS (sslmode=require, verify-ca, or verify-full)." >&2; exit 2
+fi
 command -v pg_restore >/dev/null || { echo "pg_restore is required." >&2; exit 127; }
 command -v psql >/dev/null || { echo "psql is required to verify the restore target is empty." >&2; exit 127; }
 command -v sha256sum >/dev/null || { echo "sha256sum is required." >&2; exit 127; }
