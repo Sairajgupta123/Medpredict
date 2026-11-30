@@ -132,6 +132,7 @@ def _scope_status(normalized_text: str, start: int, end: int) -> str:
 
     negation_patterns = (
         r"\bno$",
+        r"\bno longer(?:\s+(?:have|having|experience|experiencing))?(?:\s+(?:any|a|an))?$",
         r"\bwithout$",
         r"\b(?:deny|denies|denied)$",
         r"\bnot$",
@@ -144,6 +145,8 @@ def _scope_status(normalized_text: str, start: int, end: int) -> str:
     post_mention_negation_patterns = (
         r"^is absent(?:\b|$)",
         r"^was absent(?:\b|$)",
+        r"^is no longer present(?:\b|$)",
+        r"^was no longer present(?:\b|$)",
         r"^is not present(?:\b|$)",
         r"^was not present(?:\b|$)",
         r"^not present(?:\b|$)",
