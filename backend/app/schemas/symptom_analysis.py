@@ -47,6 +47,7 @@ class ContextualSymptomMention(NormalizedSymptom):
         "possibly_historical_context",
         "uncertain_context",
         "explicit_mention_unresolved",
+        "mixed_or_conflicting_context",
     ]
 
 
