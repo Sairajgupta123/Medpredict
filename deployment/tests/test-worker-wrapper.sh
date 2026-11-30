@@ -12,7 +12,7 @@ export FAKE_WORKER_SUMMARY="Account deletion batch: processed=2 completed=2 fail
 cat > "$TMP/bin/python" <<'FAKE_PYTHON'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-[[ "$1" == "-m" && "$2" == "app.workers.account_deletion" ]]
+[[ "$1" == "-m" && "$2" == "${FAKE_EXPECTED_MODULE:-app.workers.account_deletion}" ]]
 printf '%s\n' "$FAKE_WORKER_SUMMARY"
 printf 'sensitive-stdout@example.test image-key=do-not-print\n'
 printf 'sensitive-stderr@example.test token=do-not-print\n' >&2
@@ -49,6 +49,18 @@ fi
 grep -q 'worker_run name=account_deletion status=failure exit_code=124 duration_seconds=' <<<"$output"
 if grep -q 'sensitive-stdout@example.test\|sensitive-stderr@example.test\|image-key=do-not-print\|token=do-not-print' <<<"$output"; then
   echo "Worker wrapper leaked output from a timed-out worker." >&2; exit 1
+fi
+
+# The skin-image retention allowlist entry must invoke only its intended worker
+# and expose only the recognized aggregate summary.
+export FAKE_EXPECTED_MODULE="app.workers.skin_image_retention"
+export FAKE_WORKER_STATUS=0
+export FAKE_WORKER_SUMMARY="Skin-image retention batch: processed=3 deleted=3 failed=0 possible_backlog=false"
+output="$(bash "$ROOT/run-worker.sh" skin-image-retention 2>&1)"
+grep -q 'Skin-image retention batch: processed=3 deleted=3 failed=0 possible_backlog=false' <<<"$output"
+grep -q 'worker_run name=skin_image_retention status=success exit_code=0 duration_seconds=' <<<"$output"
+if grep -q 'sensitive-stdout@example.test\\|sensitive-stderr@example.test\\|image-key=do-not-print\\|token=do-not-print' <<<"$output"; then
+  echo "Skin-image retention wrapper leaked raw worker output." >&2; exit 1
 fi
 
 if bash "$ROOT/run-worker.sh" arbitrary-python-module >/dev/null 2>&1; then
