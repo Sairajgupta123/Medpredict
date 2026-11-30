@@ -404,3 +404,30 @@ def test_s3_head_verification_does_not_treat_access_denied_as_missing() -> None:
             expected_sha256="c" * 64,
             expected_content_type="image/jpeg",
         )
+
+
+def test_s3_head_verification_rejects_checksum_mismatch_even_if_metadata_matches() -> None:
+    from app.services.skin_image_storage import (
+        S3PrivateSkinImageStorage,
+        SkinImageStorageIntegrityError,
+    )
+
+    class TamperedChecksumClient(_FakeS3Client):
+        def head_object(self, *, Bucket: str, Key: str, ChecksumMode: str):
+            assert ChecksumMode == "ENABLED"
+            response = super().head_object(Bucket=Bucket, Key=Key)
+            response["ChecksumSHA256"] = base64.b64encode(b"wrong-checksum").decode("ascii")
+            return response
+
+    client = TamperedChecksumClient()
+    storage = S3PrivateSkinImageStorage(client=client, bucket="private")
+    key = build_skin_image_object_key(UUID(int=13), "JPEG")
+    content = b"same metadata, unexpected object checksum"
+    storage.put_private(key, content, "image/jpeg")
+
+    with pytest.raises(SkinImageStorageIntegrityError, match="metadata"):
+        storage.verify_private(
+            key,
+            expected_sha256=hashlib.sha256(content).hexdigest(),
+            expected_content_type="image/jpeg",
+        )
