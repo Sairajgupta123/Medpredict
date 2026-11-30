@@ -198,6 +198,18 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
 
   const params = await searchParams;
   const token = await requireAdminToken();
+  const unresolvedUploadsResponse = await fetch(`${API_BASE_URL}/admin/skin-image-storage/unresolved?limit=50`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(8_000),
+  });
+  const unresolvedUploads = unresolvedUploadsResponse.ok
+    ? await unresolvedUploadsResponse.json() as Array<{
+        image_record_id: string; prediction_id: string; storage_status: string;
+        created_at: string; retention_expires_at: string | null; age_seconds: number;
+        automatic_cleanup_blocked: boolean;
+      }>
+    : [];
   const referencesResponse = await fetch(`${API_BASE_URL}/admin/medical-references?limit=50`, {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
     cache: "no-store",
@@ -337,6 +349,31 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
                 </article>
               ))}
             </div>
+
+            <div className="admin-section-heading admin-subsection">
+              <div><span className="eyebrow">MANUAL RECONCILIATION QUEUE</span><h2>Unresolved image uploads</h2></div>
+              <span className="review-count">{unresolvedUploads.length} NEEDS REVIEW</span>
+            </div>
+            <p className="admin-scope-hint">
+              These uploads are deliberately excluded from automatic cleanup. Verify the object-store outcome and confirm no upload is still in flight before taking any manual action.
+            </p>
+            {unresolvedUploads.length === 0 ? (
+              <div className="review-empty">No unresolved image uploads are currently listed.</div>
+            ) : (
+              <div className="admin-catalog-grid">
+                {unresolvedUploads.map((upload) => (
+                  <article className="admin-catalog-card" key={upload.image_record_id}>
+                    <div className="admin-catalog-title">
+                      <h3>{statusLabel(upload.storage_status)}</h3>
+                      <strong>{Math.floor(upload.age_seconds / 3600)}h {Math.floor((upload.age_seconds % 3600) / 60)}m</strong>
+                    </div>
+                    <p className="admin-scope-hint">Record: {upload.image_record_id}</p>
+                    <p className="admin-scope-hint">Created: {new Date(upload.created_at).toLocaleString()}</p>
+                    <p className="admin-scope-hint">Automatic cleanup: blocked</p>
+                  </article>
+                ))}
+              </div>
+            )}
 
             <div className="admin-section-heading admin-subsection">
               <div><span className="eyebrow">ACCESS AUDIT</span><h2>Recent reviewer role changes</h2></div>
