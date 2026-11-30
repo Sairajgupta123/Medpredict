@@ -224,6 +224,7 @@ def test_s3_adapter_rejects_oversized_download_before_returning_bytes() -> None:
     client.objects[key] = {
         "Body": b"x" * (MAX_IMAGE_BYTES + 1),
         "Metadata": {"sha256": "0" * 64},
+        "ServerSideEncryption": "AES256",
     }
 
     with pytest.raises(SkinImageStorageIntegrityError, match="size limit"):
