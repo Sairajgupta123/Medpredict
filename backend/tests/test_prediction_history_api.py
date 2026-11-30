@@ -381,7 +381,7 @@ def test_skin_image_intake_stores_sanitized_image_after_explicit_consents(
         db.close()
 
 
-def test_skin_image_intake_records_failed_storage_without_claiming_success(
+def test_skin_image_intake_records_unknown_storage_outcome_without_claiming_success(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.api.v1 import skin_images
@@ -412,14 +412,14 @@ def test_skin_image_intake_records_failed_storage_without_claiming_success(
                 SkinImageAnalysis.prediction_id == prediction.id
             )
         )
-        assert image is not None and image.storage_status == "failed"
-        failed_prediction_id = prediction.id
+        assert image is not None and image.storage_status == "unknown"
+        unknown_prediction_id = prediction.id
     finally:
         db.close()
 
-    # A failed write must never be presented as a stored image or reach object storage.
+    # An ambiguous write must never be presented as a stored image.
     status_response = client.get(
-        f"/api/v1/skin-images/{failed_prediction_id}/review-status",
+        f"/api/v1/skin-images/{unknown_prediction_id}/review-status",
         headers=_headers(token),
     )
     assert status_response.status_code == 200
@@ -429,7 +429,7 @@ def test_skin_image_intake_records_failed_storage_without_claiming_success(
     assert status_payload["disease_prediction_performed"] is False
 
     image_response = client.get(
-        f"/api/v1/skin-images/{failed_prediction_id}",
+        f"/api/v1/skin-images/{unknown_prediction_id}",
         headers=_headers(token),
     )
     assert image_response.status_code == 404
