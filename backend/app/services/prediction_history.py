@@ -430,7 +430,13 @@ def list_expired_skin_image_records(
         raise ValueError("Expiry query timestamp must include a timezone.")
     if not 1 <= limit <= 500:
         raise ValueError("Expiry query limit must be between 1 and 500.")
-    eligible_storage = SkinImageAnalysis.storage_status == "stored"
+    # A failed upload has returned from the storage adapter, so no put is
+    # still in flight. Treat it as a cleanup candidate after its retention
+    # deadline; delete_private is required to be idempotent for absent objects.
+    eligible_storage = or_(
+        SkinImageAnalysis.storage_status == "stored",
+        SkinImageAnalysis.storage_status == "failed",
+    )
     if retry_before is None:
         eligible_storage = or_(
             eligible_storage,
@@ -633,7 +639,7 @@ def purge_expired_skin_image_records(
             .where(
                 SkinImageAnalysis.id == candidate.id,
                 or_(
-                    SkinImageAnalysis.storage_status == "stored",
+                    SkinImageAnalysis.storage_status.in_(("stored", "failed")),
                     and_(
                         SkinImageAnalysis.storage_status == "deletion_pending",
                         or_(
