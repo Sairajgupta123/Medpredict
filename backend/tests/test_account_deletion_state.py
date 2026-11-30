@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import create_engine, select
+import pytest
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -29,12 +30,13 @@ class NoopStorage:
         self.deleted.append(object_key)
 
 
-def test_unknown_image_storage_state_is_retained_for_manual_reconciliation():
+@pytest.mark.parametrize("storage_status", ["pending_upload", "unknown"])
+def test_unresolved_image_storage_state_is_retained_for_manual_reconciliation(storage_status):
     Base.metadata.create_all(bind=engine)
     db = Session()
     try:
         user = User(
-            email="unknown-image-state@example.test",
+            email=f"{storage_status}-image-state@example.test",
             password_hash="test-only-hash",
             role="patient",
             is_active=False,
@@ -54,7 +56,7 @@ def test_unknown_image_storage_state_is_retained_for_manual_reconciliation():
             object_key="private/unknown-state.jpg",
             content_type="image/jpeg",
             image_sha256="f" * 64,
-            storage_status="pending_upload",
+            storage_status=storage_status,
         )
         db.add(image)
         db.commit()
@@ -74,7 +76,7 @@ def test_unknown_image_storage_state_is_retained_for_manual_reconciliation():
         assert db.get(Prediction, prediction_id) is not None
         stored_image = db.get(SkinImageAnalysis, image_id)
         assert stored_image is not None
-        assert stored_image.storage_status == "pending_upload"
+        assert stored_image.storage_status == storage_status
         assert storage.deleted == []
     finally:
         db.close()
