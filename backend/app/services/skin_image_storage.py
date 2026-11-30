@@ -164,6 +164,10 @@ class S3PrivateSkinImageStorage:
             or response.get("ChecksumSHA256")
             != base64.b64encode(bytes.fromhex(expected_sha256)).decode("ascii")
             or response.get("ContentType") != expected_content_type
+            # Reconciliation must verify encryption as well as byte identity.
+            # A matching digest in an unencrypted object is not an acceptable
+            # stored state for this private medical-image bucket.
+            or response.get("ServerSideEncryption") != self._encryption
             or not isinstance(content_length, int)
             or content_length <= 0
             or content_length > MAX_IMAGE_BYTES
