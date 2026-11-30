@@ -353,7 +353,7 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
 
             <div className="admin-section-heading admin-subsection">
               <div><span className="eyebrow">MANUAL RECONCILIATION QUEUE</span><h2>Unresolved image uploads</h2></div>
-              <span className="review-count">{unresolvedUploads.length} NEEDS REVIEW</span>
+              <span className="review-count">{unresolvedUploadsAvailable ? `${unresolvedUploads.length} NEEDS REVIEW` : "QUEUE UNAVAILABLE"}</span>
             </div>
             <p className="admin-scope-hint">
               These uploads are deliberately excluded from automatic cleanup. Verify the object-store outcome and confirm no upload is still in flight before taking any manual action.
