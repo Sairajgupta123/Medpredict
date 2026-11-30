@@ -121,9 +121,10 @@ def _mention_context(normalized_text: str, start: int) -> str:
     return " ".join(prefix[-8:])
 
 
-def _scope_status(normalized_text: str, start: int) -> str:
+def _scope_status(normalized_text: str, start: int, end: int) -> str:
     """Flag a small set of nearby scope cues; this is not reliable clinical NLP."""
     context = _mention_context(normalized_text, start)
+    suffix = " ".join(normalized_text[end:].split()[:5])
 
     # Uncertainty takes precedence in phrases such as "I am not sure if I have fever".
     if any(cue in context for cue in UNCERTAINTY_CUES):
@@ -140,7 +141,19 @@ def _scope_status(normalized_text: str, start: int) -> str:
         r"\b(?:do not|does not|did not|dont|doesnt|didnt)\s+"
         r"(?:have|experience|experiencing)?(?:\s+(?:any|a|an))?$",
     )
-    if any(re.search(pattern, context) for pattern in negation_patterns):
+    post_mention_negation_patterns = (
+        r"^is absent(?:\\b|$)",
+        r"^was absent(?:\\b|$)",
+        r"^is not present(?:\\b|$)",
+        r"^was not present(?:\\b|$)",
+        r"^not present(?:\\b|$)",
+        r"^isnt present(?:\\b|$)",
+        r"^wasnt present(?:\\b|$)",
+    )
+    if (
+        any(re.search(pattern, context) for pattern in negation_patterns)
+        or any(re.search(pattern, suffix) for pattern in post_mention_negation_patterns)
+    ):
         return "negated_or_denied_context"
 
     historical_patterns = (
@@ -198,7 +211,9 @@ def normalize_symptoms(
             continue
         accepted_spans.append((start, end))
         # Subtract the leading padding character before inspecting the original normalized text.
-        status = _scope_status(normalized, max(0, start - 1))
+        # The padded match starts one character after the normalized phrase
+        # start; its final two characters are the trailing phrase separator.
+        status = _scope_status(normalized, max(0, start - 1), max(0, end - 2))
         if symptom.id not in occurrences:
             occurrences[symptom.id] = (symptom, [])
         occurrences[symptom.id][1].append(status)
