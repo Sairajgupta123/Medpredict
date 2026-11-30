@@ -65,9 +65,15 @@ def read_governance_overview(
         )
         .limit(history_limit)
     ).all()
+    image_storage_rows = db.execute(
+        select(SkinImageAnalysis.storage_status, func.count())
+        .group_by(SkinImageAnalysis.storage_status)
+    ).all()
+    image_storage = {state: count for state, count in image_storage_rows}
 
     return {
         "accounts": accounts,
+        "skin_image_storage": image_storage,
         "catalog": {
             "diseases": _status_counts(db, Disease),
             "symptoms": _status_counts(db, Symptom),
