@@ -180,6 +180,10 @@ class S3PrivateSkinImageStorage:
     def get_private(self, object_key: str) -> bytes:
         _validate_object_key(object_key)
         response = self._client.get_object(Bucket=self._bucket, Key=object_key)
+        if response.get("ServerSideEncryption") != self._encryption:
+            raise SkinImageStorageIntegrityError(
+                "Stored image does not use the configured server-side encryption."
+            )
         body = response["Body"]
         try:
             content = body.read(MAX_IMAGE_BYTES + 1)
