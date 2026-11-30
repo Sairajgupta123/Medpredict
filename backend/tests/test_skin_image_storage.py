@@ -371,7 +371,9 @@ def test_s3_head_verification_treats_only_not_found_as_absence() -> None:
     from app.services.skin_image_storage import S3PrivateSkinImageStorage
 
     class MissingClient(_FakeS3Client):
-        def head_object(self, *, Bucket: str, Key: str):
+        def head_object(self, *, Bucket: str, Key: str, ChecksumMode: str):
+            assert ChecksumMode == "ENABLED"
+
             class MissingObject(Exception):
                 response = {
                     "Error": {"Code": "404"},
