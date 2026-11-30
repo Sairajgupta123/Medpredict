@@ -203,7 +203,8 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
     cache: "no-store",
     signal: AbortSignal.timeout(8_000),
   });
-  const unresolvedUploads = unresolvedUploadsResponse.ok
+  const unresolvedUploadsAvailable = unresolvedUploadsResponse.ok;
+  const unresolvedUploads = unresolvedUploadsAvailable
     ? await unresolvedUploadsResponse.json() as Array<{
         image_record_id: string; prediction_id: string; storage_status: string;
         created_at: string; retention_expires_at: string | null; age_seconds: number;
@@ -357,7 +358,9 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
             <p className="admin-scope-hint">
               These uploads are deliberately excluded from automatic cleanup. Verify the object-store outcome and confirm no upload is still in flight before taking any manual action.
             </p>
-            {unresolvedUploads.length === 0 ? (
+            {!unresolvedUploadsAvailable ? (
+              <div className="review-alert" role="alert">The unresolved-upload queue could not be loaded. Refresh the page and check the administrator API.</div>
+            ) : unresolvedUploads.length === 0 ? (
               <div className="review-empty">No unresolved image uploads are currently listed.</div>
             ) : (
               <div className="admin-catalog-grid">
@@ -369,6 +372,7 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
                     </div>
                     <p className="admin-scope-hint">Record: {upload.image_record_id}</p>
                     <p className="admin-scope-hint">Created: {new Date(upload.created_at).toLocaleString()}</p>
+                    <p className="admin-scope-hint">Retention expiry: {upload.retention_expires_at ? new Date(upload.retention_expires_at).toLocaleString() : "Not set"}</p>
                     <p className="admin-scope-hint">Automatic cleanup: blocked</p>
                   </article>
                 ))}
