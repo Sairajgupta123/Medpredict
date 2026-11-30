@@ -274,6 +274,16 @@ hashes, patient identifiers or image bytes. It does not offer an age-based "mark
 action: a delayed object-store PUT may still complete after a client timeout, so each record must
 be reconciled against provider evidence and the upload operation before cleanup is authorized.
 
+Administrators can inspect storage reconciliation history through
+`GET /api/v1/admin/skin-image-storage/history?limit=50&offset=0`. The paginated response
+contains only the image-record UUID snapshot, operator identity, evidence category, state
+transition, reason and timestamp; it excludes object keys, hashes, image bytes, prediction IDs
+and patient identifiers. Audit rows intentionally have no foreign keys so image/account erasure
+does not cascade into the operational history. SQLAlchemy ORM updates and deletes are rejected
+for these events. This application-level guard does not stop privileged raw SQL or bulk SQL
+operations; production database permissions and backup controls must separately protect the
+audit table.
+
 ## Database foundation
 
 - SQLAlchemy 2.x declarative base: `app.db.base.Base`
