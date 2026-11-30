@@ -11,7 +11,7 @@ fi
 if [[ "$DATABASE_URL" =~ ://[^/@]+:[^/@]*@ ]]; then
   echo "Refusing DATABASE_URL containing an inline password; use PGPASSFILE." >&2; exit 2
 fi
-if [[ ! "$DATABASE_URL" =~ [\?\&]sslmode=(require|verify-ca|verify-full)(\&|$) ]]; then
+if [[ ! "$DATABASE_URL" =~ (^|[?&])sslmode=(require|verify-ca|verify-full)(&|$) ]]; then
   echo "Refusing DATABASE_URL without PostgreSQL TLS (sslmode=require, verify-ca, or verify-full)." >&2; exit 2
 fi
 command -v pg_restore >/dev/null || { echo "pg_restore is required." >&2; exit 127; }
