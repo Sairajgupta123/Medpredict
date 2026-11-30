@@ -142,13 +142,13 @@ def _scope_status(normalized_text: str, start: int, end: int) -> str:
         r"(?:have|experience|experiencing)?(?:\s+(?:any|a|an))?$",
     )
     post_mention_negation_patterns = (
-        r"^is absent(?:\\b|$)",
-        r"^was absent(?:\\b|$)",
-        r"^is not present(?:\\b|$)",
-        r"^was not present(?:\\b|$)",
-        r"^not present(?:\\b|$)",
-        r"^isnt present(?:\\b|$)",
-        r"^wasnt present(?:\\b|$)",
+        r"^is absent(?:\b|$)",
+        r"^was absent(?:\b|$)",
+        r"^is not present(?:\b|$)",
+        r"^was not present(?:\b|$)",
+        r"^not present(?:\b|$)",
+        r"^isnt present(?:\b|$)",
+        r"^wasnt present(?:\b|$)",
     )
     if (
         any(re.search(pattern, context) for pattern in negation_patterns)
