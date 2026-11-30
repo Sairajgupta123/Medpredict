@@ -24,6 +24,7 @@ from app.models.prediction import (
     SkinImageAnalysis,
     SkinImageReviewEvent,
 )
+from app.models.skin_image_storage_event import SkinImageStorageEvent
 from app.models.user import RoleProvisioningEvent, User
 
 __all__ = [
@@ -49,6 +50,7 @@ __all__ = [
     "RoleProvisioningEvent",
     "SkinImageAnalysis",
     "SkinImageReviewEvent",
+    "SkinImageStorageEvent",
     "Symptom",
     "User",
 ]
