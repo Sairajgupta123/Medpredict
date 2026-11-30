@@ -70,7 +70,10 @@ class _FakeS3Client:
         stored = self.objects[Key]
         return {"Body": _FakeBody(stored["Body"]), "Metadata": stored["Metadata"]}
 
-    def head_object(self, *, Bucket: str, Key: str) -> dict[str, object]:
+    def head_object(
+        self, *, Bucket: str, Key: str, ChecksumMode: str
+    ) -> dict[str, object]:
+        assert ChecksumMode == "ENABLED"
         stored = self.objects[Key]
         return {
             "Metadata": stored["Metadata"],
@@ -394,7 +397,8 @@ def test_s3_head_verification_does_not_treat_access_denied_as_missing() -> None:
         }
 
     class AccessDeniedClient(_FakeS3Client):
-        def head_object(self, *, Bucket: str, Key: str):
+        def head_object(self, *, Bucket: str, Key: str, ChecksumMode: str):
+            assert ChecksumMode == "ENABLED"
             raise AccessDenied()
 
     storage = S3PrivateSkinImageStorage(client=AccessDeniedClient(), bucket="private")
@@ -415,7 +419,9 @@ def test_s3_head_verification_rejects_checksum_mismatch_even_if_metadata_matches
     class TamperedChecksumClient(_FakeS3Client):
         def head_object(self, *, Bucket: str, Key: str, ChecksumMode: str):
             assert ChecksumMode == "ENABLED"
-            response = super().head_object(Bucket=Bucket, Key=Key)
+            response = super().head_object(
+                Bucket=Bucket, Key=Key, ChecksumMode=ChecksumMode
+            )
             response["ChecksumSHA256"] = base64.b64encode(b"wrong-checksum").decode("ascii")
             return response
 
