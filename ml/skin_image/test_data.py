@@ -4,8 +4,27 @@ import pandas as pd
 import pytest
 from PIL import Image
 
-from ml.skin_image.data import load_rgb_image, resolve_image_path
+from ml.skin_image.data import load_rgb_image, resolve_image_path, validate_label_mapping
 from ml.skin_image.splits import patient_grouped_split
+
+
+def test_label_mapping_builds_deterministic_contiguous_indices() -> None:
+    assert validate_label_mapping(["B", "A", "B"]) == {"A": 0, "B": 1}
+
+
+def test_label_mapping_rejects_non_contiguous_indices() -> None:
+    with pytest.raises(ValueError, match="contiguous"):
+        validate_label_mapping(["A"], {"A": 2, "B": 4})
+
+
+def test_label_mapping_rejects_boolean_indices() -> None:
+    with pytest.raises(ValueError, match="integers"):
+        validate_label_mapping(["A"], {"A": False})
+
+
+def test_label_mapping_rejects_unknown_manifest_labels() -> None:
+    with pytest.raises(ValueError, match="absent from label mapping"):
+        validate_label_mapping(["A", "C"], {"A": 0, "B": 1})
 
 
 def test_patient_grouped_split_has_no_overlap_and_is_deterministic() -> None:
