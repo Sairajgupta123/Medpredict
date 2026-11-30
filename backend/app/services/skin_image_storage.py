@@ -35,6 +35,11 @@ class SkinImageStorage(Protocol):
     def put_private(self, object_key: str, content: bytes, content_type: str) -> None:
         """Store sanitized bytes under a server-generated opaque object key."""
 
+    def verify_private(
+        self, object_key: str, *, expected_sha256: str, expected_content_type: str
+    ) -> bool:
+        """Verify an object exists with the expected immutable upload metadata."""
+
     def get_private(self, object_key: str) -> bytes:
         """Read an object only for an already-authorized application request."""
 
@@ -48,6 +53,13 @@ class DisabledSkinImageStorage:
     def put_private(self, object_key: str, content: bytes, content_type: str) -> None:
         raise SkinImageStorageUnavailable(
             "Skin-image storage is disabled until a private storage adapter is configured."
+        )
+
+    def verify_private(
+        self, object_key: str, *, expected_sha256: str, expected_content_type: str
+    ) -> bool:
+        raise SkinImageStorageUnavailable(
+            "Skin-image reconciliation is disabled until private storage is configured."
         )
 
     def get_private(self, object_key: str) -> bytes:
@@ -120,6 +132,42 @@ class S3PrivateSkinImageStorage:
             params["SSEKMSKeyId"] = self._kms_key_id
         # Deliberately omit ACL: bucket policy must keep objects private.
         self._client.put_object(**params)
+
+    def verify_private(
+        self, object_key: str, *, expected_sha256: str, expected_content_type: str
+    ) -> bool:
+        """Check S3 HEAD metadata without downloading or exposing image bytes.
+
+        A missing object is only an observation at this instant: callers must
+        retain unresolved state because an earlier timed-out PUT may still finish.
+        """
+        _validate_object_key(object_key)
+        if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+            raise ValueError("Expected image SHA-256 must be a lowercase digest.")
+        if expected_content_type not in _ALLOWED_CONTENT_TYPES:
+            raise ValueError("Expected image content type is unsupported.")
+        try:
+            response = self._client.head_object(Bucket=self._bucket, Key=object_key)
+        except Exception as exc:
+            error = getattr(exc, "response", {})
+            code = str(error.get("Error", {}).get("Code", ""))
+            status_code = error.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if code in {"404", "NoSuchKey", "NotFound"} or status_code == 404:
+                return False
+            raise
+        metadata = response.get("Metadata", {})
+        content_length = response.get("ContentLength")
+        if (
+            metadata.get("sha256") != expected_sha256
+            or response.get("ContentType") != expected_content_type
+            or not isinstance(content_length, int)
+            or content_length <= 0
+            or content_length > MAX_IMAGE_BYTES
+        ):
+            raise SkinImageStorageIntegrityError(
+                "Stored image metadata does not match the pending upload record."
+            )
+        return True
 
     def get_private(self, object_key: str) -> bytes:
         _validate_object_key(object_key)
