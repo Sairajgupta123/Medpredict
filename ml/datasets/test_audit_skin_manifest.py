@@ -70,6 +70,33 @@ def test_audit_blocks_conflicting_labels_within_same_lesion(tmp_path) -> None:
     assert "patient-1" not in rendered
 
 
+
+def test_audit_scopes_reused_lesion_ids_to_each_patient(tmp_path) -> None:
+    image_root = tmp_path / "images"
+    image_root.mkdir()
+    Image.new("RGB", (32, 32), color="red").save(image_root / "one.png")
+    Image.new("RGB", (32, 32), color="blue").save(image_root / "two.png")
+    manifest = tmp_path / "manifest.csv"
+    pd.DataFrame(
+        {
+            "image_id": ["i1", "i2"],
+            "image_path": ["one.png", "two.png"],
+            "label": ["label_a", "label_b"],
+            "patient_id": ["patient-1", "patient-2"],
+            # Local lesion IDs can legitimately repeat for different patients.
+            "lesion_id": ["lesion-1", "lesion-1"],
+        }
+    ).to_csv(manifest, index=False)
+
+    report = audit_skin_manifest(manifest, image_root)
+
+    assert report["lesion_id"]["unique_groups"] == 2
+    assert report["lesion_id"]["groups_with_multiple_labels"] == 0
+    assert "lesion_groups_have_conflicting_labels" not in report[
+        "training_readiness"
+    ]["blocking_reasons"]
+
+
 def test_audit_rejects_path_traversal_and_reports_missing_file(tmp_path) -> None:
     image_root = tmp_path / "images"
     image_root.mkdir()
