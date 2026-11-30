@@ -147,7 +147,9 @@ class S3PrivateSkinImageStorage:
         if expected_content_type not in _ALLOWED_CONTENT_TYPES:
             raise ValueError("Expected image content type is unsupported.")
         try:
-            response = self._client.head_object(Bucket=self._bucket, Key=object_key)
+            response = self._client.head_object(
+                Bucket=self._bucket, Key=object_key, ChecksumMode="ENABLED"
+            )
         except Exception as exc:
             error = getattr(exc, "response", {})
             code = str(error.get("Error", {}).get("Code", ""))
@@ -159,6 +161,8 @@ class S3PrivateSkinImageStorage:
         content_length = response.get("ContentLength")
         if (
             metadata.get("sha256") != expected_sha256
+            or response.get("ChecksumSHA256")
+            != base64.b64encode(bytes.fromhex(expected_sha256)).decode("ascii")
             or response.get("ContentType") != expected_content_type
             or not isinstance(content_length, int)
             or content_length <= 0
