@@ -47,12 +47,84 @@ def _sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
+def _difference_hash(path: Path) -> int:
+    """Build a 64-bit difference hash for conservative near-duplicate screening."""
+    with Image.open(path) as source:
+        image = ImageOps.exif_transpose(source).convert("L").resize(
+            (9, 8), Image.Resampling.LANCZOS
+        )
+        pixels = list(image.getdata())
+    value = 0
+    for row in range(8):
+        offset = row * 9
+        for column in range(8):
+            value = (value << 1) | int(pixels[offset + column] > pixels[offset + column + 1])
+    return value
+
+
+def _near_duplicate_summary(
+    hashes: list[int], *, distance_threshold: int, max_comparisons: int
+) -> dict[str, Any]:
+    """Find connected candidate groups with a bounded pairwise Hamming scan."""
+    parent = list(range(len(hashes)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    comparisons = 0
+    matched_pairs = 0
+    complete = True
+    for left in range(len(hashes)):
+        for right in range(left + 1, len(hashes)):
+            if comparisons >= max_comparisons:
+                complete = False
+                break
+            comparisons += 1
+            if (hashes[left] ^ hashes[right]).bit_count() <= distance_threshold:
+                matched_pairs += 1
+                left_root, right_root = find(left), find(right)
+                if left_root != right_root:
+                    parent[right_root] = left_root
+        if not complete:
+            break
+
+    group_sizes: dict[int, int] = defaultdict(int)
+    for index in range(len(hashes)):
+        group_sizes[find(index)] += 1
+    groups = [size for size in group_sizes.values() if size > 1]
+    return {
+        "scan_complete": complete,
+        "images_hashed": len(hashes),
+        "pair_comparisons": comparisons,
+        "candidate_pairs": matched_pairs,
+        "candidate_groups": len(groups),
+        "images_in_candidate_groups": sum(groups),
+        "distance_threshold": distance_threshold,
+        "comparison_limit": max_comparisons,
+        "method": "64-bit difference hash; candidates require human review",
+    }
+
+
 def audit_skin_manifest(
     manifest_path: Path,
     image_root: Path,
     inspect_images: bool = True,
+    inspect_near_duplicates: bool = False,
+    near_duplicate_distance_threshold: int = 6,
+    near_duplicate_max_comparisons: int = 1_000_000,
 ) -> dict[str, Any]:
     """Audit metadata, grouping, file availability, decoding and duplicate content."""
+    if isinstance(near_duplicate_distance_threshold, bool) or not isinstance(
+        near_duplicate_distance_threshold, int
+    ) or not 0 <= near_duplicate_distance_threshold <= 64:
+        raise ValueError("near_duplicate_distance_threshold must be an integer from 0 to 64")
+    if isinstance(near_duplicate_max_comparisons, bool) or not isinstance(
+        near_duplicate_max_comparisons, int
+    ) or near_duplicate_max_comparisons < 1:
+        raise ValueError("near_duplicate_max_comparisons must be a positive integer")
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Manifest does not exist: {manifest_path}")
     if not image_root.is_dir():
@@ -120,6 +192,7 @@ def audit_skin_manifest(
     unsupported_formats = 0
     zero_dimension_images = 0
     image_hashes: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    perceptual_hashes: list[int] = []
 
     root = image_root.resolve()
     for index, row in frame.iterrows():
@@ -146,6 +219,8 @@ def audit_skin_manifest(
                 image_format = image.format
                 width, height = image.size
                 image.verify()
+            if inspect_near_duplicates:
+                perceptual_hashes.append(_difference_hash(candidate))
             if image_format not in ALLOWED_FORMATS:
                 unsupported_formats += 1
             if width <= 0 or height <= 0:
@@ -172,6 +247,17 @@ def audit_skin_manifest(
         "rows_in_duplicate_content_groups": sum(len(rows) for rows in duplicate_groups),
         "duplicate_groups_with_conflicting_labels": len(conflicting_duplicate_groups),
     }
+    if inspect_near_duplicates:
+        report["near_duplicate_screening"] = _near_duplicate_summary(
+            perceptual_hashes,
+            distance_threshold=near_duplicate_distance_threshold,
+            max_comparisons=near_duplicate_max_comparisons,
+        )
+    else:
+        report["near_duplicate_screening"] = {
+            "enabled": False,
+            "notice": "Near-duplicate screening was not requested.",
+        }
 
     # Training readiness is deliberately stricter than a successful file audit.
     blockers: list[str] = []
@@ -219,6 +305,10 @@ def audit_skin_manifest(
         blockers.append("duplicate_image_content_may_cause_data_leakage")
     if report["content_duplicates"]["duplicate_groups_with_conflicting_labels"]:
         blockers.append("duplicate_image_content_has_conflicting_labels")
+    if inspect_near_duplicates and not report["near_duplicate_screening"]["scan_complete"]:
+        blockers.append("near_duplicate_screening_incomplete")
+    if inspect_near_duplicates and report["near_duplicate_screening"]["candidate_groups"]:
+        blockers.append("near_duplicate_images_require_human_review")
     if not inspect_images:
         blockers.append("image_integrity_inspection_not_performed")
     else:
@@ -258,12 +348,18 @@ def main() -> None:
         action="store_true",
         help="Skip image decoding and file-content hashing",
     )
+    parser.add_argument(
+        "--near-duplicate-screening",
+        action="store_true",
+        help="Enable bounded perceptual-hash screening; candidates require human review",
+    )
     args = parser.parse_args()
 
     report = audit_skin_manifest(
         args.manifest,
         args.image_root,
         inspect_images=not args.metadata_only,
+        inspect_near_duplicates=args.near_duplicate_screening,
     )
     rendered = json.dumps(report, indent=2, ensure_ascii=False)
     if args.output:
