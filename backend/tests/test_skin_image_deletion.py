@@ -1061,10 +1061,19 @@ def test_retention_does_not_finalize_after_account_erasure_takes_image_lease(
     """The retention worker must yield when account erasure replaces its image lease."""
     from app.services.prediction_history import (
         purge_expired_skin_image_records,
+        record_skin_image_consent_decision,
         set_skin_image_retention_expiry,
     )
 
     owner, prediction = _owned_image_history(db_session)
+    record_skin_image_consent_decision(
+        db_session,
+        owner.id,
+        prediction.id,
+        purpose="skin_image_history",
+        action="granted",
+        policy_version="image-history-v1",
+    )
     expiry = datetime.now(timezone.utc) + timedelta(minutes=1)
     image = set_skin_image_retention_expiry(
         db_session,
