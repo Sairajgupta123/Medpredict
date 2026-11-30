@@ -93,8 +93,6 @@ class _FakeS3Client:
 
 
 def test_s3_adapter_encrypts_private_object_and_verifies_sha256() -> None:
-    import hashlib
-
     from app.services.skin_image_storage import S3PrivateSkinImageStorage
 
     client = _FakeS3Client()
@@ -106,6 +104,9 @@ def test_s3_adapter_encrypts_private_object_and_verifies_sha256() -> None:
     params = client.put_calls[0]
     assert params["ServerSideEncryption"] == "AES256"
     assert params["Metadata"]["sha256"] == hashlib.sha256(content).hexdigest()
+    assert params["ChecksumSHA256"] == base64.b64encode(
+        hashlib.sha256(content).digest()
+    ).decode("ascii")
     assert "ACL" not in params
     assert storage.get_private(key) == content
 
