@@ -69,7 +69,11 @@ class _FakeS3Client:
 
     def get_object(self, *, Bucket: str, Key: str) -> dict[str, object]:
         stored = self.objects[Key]
-        return {"Body": _FakeBody(stored["Body"]), "Metadata": stored["Metadata"]}
+        return {
+            "Body": _FakeBody(stored["Body"]),
+            "Metadata": stored["Metadata"],
+            "ServerSideEncryption": stored.get("ServerSideEncryption"),
+        }
 
     def head_object(
         self, *, Bucket: str, Key: str, ChecksumMode: str
@@ -516,3 +520,46 @@ def test_s3_kms_object_encryption_is_verified_during_reconciliation() -> None:
         expected_sha256=hashlib.sha256(content).hexdigest(),
         expected_content_type="image/png",
     ) is True
+
+
+def test_s3_retrieval_rejects_missing_or_mismatched_server_side_encryption() -> None:
+    from app.services.skin_image_storage import (
+        S3PrivateSkinImageStorage,
+        SkinImageStorageIntegrityError,
+    )
+
+    client = _FakeS3Client()
+    storage = S3PrivateSkinImageStorage(client=client, bucket="private")
+    key = build_skin_image_object_key(UUID(int=23), "JPEG")
+    content = b"private-image-bytes"
+    storage.put_private(key, content, "image/jpeg")
+
+    client.objects[key]["ServerSideEncryption"] = None
+    with pytest.raises(SkinImageStorageIntegrityError, match="encryption"):
+        storage.get_private(key)
+
+    client.objects[key]["ServerSideEncryption"] = "aws:kms"
+    with pytest.raises(SkinImageStorageIntegrityError, match="encryption"):
+        storage.get_private(key)
+
+
+def test_s3_kms_retrieval_requires_configured_encryption() -> None:
+    from app.services.skin_image_storage import (
+        S3PrivateSkinImageStorage,
+        SkinImageStorageIntegrityError,
+    )
+
+    client = _FakeS3Client()
+    storage = S3PrivateSkinImageStorage(
+        client=client,
+        bucket="private",
+        encryption="aws:kms",
+        kms_key_id="alias/medipredict-images",
+    )
+    key = build_skin_image_object_key(UUID(int=24), "PNG")
+    storage.put_private(key, b"kms-image-bytes", "image/png")
+    assert storage.get_private(key) == b"kms-image-bytes"
+
+    client.objects[key]["ServerSideEncryption"] = "AES256"
+    with pytest.raises(SkinImageStorageIntegrityError, match="encryption"):
+        storage.get_private(key)
