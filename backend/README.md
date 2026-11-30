@@ -450,3 +450,24 @@ Example Linux cron entry (adjust the virtual-environment path and deployment dir
 The cron example is illustrative only: configure the scheduler to prevent overlapping executions and capture the process exit status for alerting. A failed object deletion remains `deletion_pending` with its expiry and active history consent intact so a later run can retry. A successful expiry purge marks the object deleted, clears the expiry, revokes history consent, and preserves the minimal consent/prediction audit records. The worker's default batch size is 100; it can be changed by calling `run_retention_batch(limit=...)` from a controlled deployment entry point (1–500).
 
 Do not enable this job against production data until bucket permissions, retention policy, monitoring, backup/restore expectations, and legal/privacy requirements have been reviewed by the deploying organization.
+
+### Account-erasure worker deployment checklist
+
+The account-erasure worker processes approved patient account-deletion requests and retains a non-login tombstone where governance records require the original actor reference.
+
+1. Deploy the same backend code, database migrations, environment variables, and private image-storage configuration used by the API. If an account owns stored images, the worker must have the same private-bucket delete permission and network access as the API.
+2. Run `python -m app.workers.account_deletion` from `backend/` using the deployment's workload identity. Prefer short-lived platform credentials; never commit cloud credentials or place them in command-line arguments.
+3. Schedule the worker frequently (for example, every 15 minutes). Use a scheduler-level single-instance/distributed lock to avoid overlapping batches. Database claim tokens fence concurrent or restarted workers; they do not replace scheduler monitoring.
+4. Alert on non-zero exit status and on sustained pending requests. The default batch limit is 25; the controlled entry point supports limits from 1–100. The process prints aggregate counts only.
+5. Test in staging with a patient account that has no images, a stored image, a failed upload, and an injected object-delete failure. Confirm retries, reviewer-scope revocation, image deletion before relational erasure, and the final non-login tombstone.
+6. Restrict access to operational logs and retain only the aggregate telemetry needed for support. Never log image bytes, object keys, patient identifiers, credentials, or public/signed object URLs.
+
+Example Linux cron entry (adjust paths and the deployment's environment-loading mechanism):
+
+```cron
+*/15 * * * * cd /srv/medipredict/backend && /srv/medipredict/backend/.venv/bin/python -m app.workers.account_deletion
+```
+
+The example is illustrative; configure non-overlapping execution and capture exit status for alerting. A failed object deletion leaves the request retryable and prevents relational health-history erasure from completing before the private object is confirmed deleted. An image in `pending_upload` is deliberately not deleted: its storage PUT may still be in flight. Such a request is released for retry with `image_storage_state_requires_reconciliation`; investigate the upload operation and reconcile the private object before allowing erasure to proceed. Do not mark a pending upload as failed or delete its key solely because it is old. The upload route currently has no durable operation-fencing token, so automatic stale-upload recovery is not enabled.
+
+Do not schedule this worker against production data until the organization's privacy/legal review, retention policy, object-store permissions, backup/restore expectations, monitoring, and staging deletion test have been approved.
