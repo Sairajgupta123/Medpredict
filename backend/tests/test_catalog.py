@@ -865,11 +865,17 @@ def test_admin_deactivation_revokes_reviewer_scopes_and_sessions(
     assert deactivated.json()["revoked_scope_count"] == 2
     assert deactivated.json()["returned_assignment_count"] == 1
 
-    stale_session = client.get(
-        "/api/v1/auth/me",
-        headers={"Authorization": f"Bearer {reviewer_token}"},
-    )
+    stale_headers = {"Authorization": f"Bearer {reviewer_token}"}
+    stale_session = client.get("/api/v1/auth/me", headers=stale_headers)
     assert stale_session.status_code == 401
+
+    # The same revoked session must not retrieve image bytes after deactivation,
+    # even though the old assignment and token were valid before the admin action.
+    stale_image_access = client.get(
+        f"/api/v1/skin-images/review/{prediction.id}/image",
+        headers=stale_headers,
+    )
+    assert stale_image_access.status_code == 401
 
     db = TestingSessionLocal()
     try:
