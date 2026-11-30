@@ -87,16 +87,29 @@ def audit_skin_manifest(
     for group_column in ("patient_id", "lesion_id"):
         if group_column in frame.columns:
             report[group_column] = _safe_group_summary(frame, group_column)
-            group_values = frame[group_column].fillna("").astype(str).str.strip()
-            valid = frame[group_values.ne("") & frame["label"].ne("")].copy()
-            valid["_group"] = valid[group_column].fillna("").astype(str).str.strip().values
-            labels_per_group = valid.groupby("_group")["label"].nunique()
+            # Lesion identifiers are often scoped to a patient rather than globally
+            # unique. Use the composite patient/lesion key to avoid merging unrelated
+            # lesions that happen to share the same local identifier.
+            group_key_columns = [group_column]
+            if group_column == "lesion_id" and "patient_id" in frame.columns:
+                group_key_columns.insert(0, "patient_id")
+            normalized_keys = frame[group_key_columns].fillna("").astype(str).apply(
+                lambda column: column.str.strip()
+            )
+            valid_mask = normalized_keys.ne("").all(axis=1) & frame["label"].ne("")
+            valid = frame.loc[valid_mask, group_key_columns + ["label"]].copy()
+            group_counts = valid.groupby(group_key_columns, dropna=False)["label"].nunique()
+            report[group_column]["unique_groups"] = int(
+                valid[group_key_columns].drop_duplicates().shape[0]
+            )
             report[group_column]["groups_with_multiple_labels"] = int(
-                (labels_per_group > 1).sum()
+                (group_counts > 1).sum()
             )
             report[group_column]["unique_groups_per_class"] = {
                 str(label): int(
-                    valid.loc[valid["label"].eq(label), "_group"].nunique()
+                    valid.loc[valid["label"].eq(label), group_key_columns]
+                    .drop_duplicates()
+                    .shape[0]
                 )
                 for label in sorted(valid["label"].unique())
             }
