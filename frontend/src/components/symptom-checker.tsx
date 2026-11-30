@@ -55,6 +55,7 @@ const contextLabels: Record<string, string> = {
   possibly_historical_context: "May refer to an earlier symptom",
   uncertain_context: "Uncertain wording — please review",
   explicit_mention_unresolved: "Context needs review",
+  mixed_or_conflicting_context: "Conflicting mentions — please review carefully",
 };
 
 const categoryLabels: Record<string, string> = {
@@ -220,7 +221,7 @@ export function SymptomChecker() {
         new Set([...body.matched_symptoms, ...body.contextual_mentions].map((item) => item.id)).size !==
           body.matched_symptoms.length + body.contextual_mentions.length ||
         !body.contextual_mentions.every((item) =>
-          ["negated_or_denied_context", "possibly_historical_context", "uncertain_context", "explicit_mention_unresolved"].includes(item.context_flag)) ||
+          ["negated_or_denied_context", "possibly_historical_context", "uncertain_context", "explicit_mention_unresolved", "mixed_or_conflicting_context"].includes(item.context_flag)) ||
         body.clinical_interpretation_performed !== false || body.model_inference_performed !== false ||
         body.disease_prediction_performed !== false || body.research_only !== true
       ) {
