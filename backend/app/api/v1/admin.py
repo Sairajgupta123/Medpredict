@@ -37,6 +37,39 @@ def _status_counts(db: DbSession, model) -> dict[str, int]:
     return {status: count for status, count in rows}
 
 
+@router.get("/skin-image-storage/unresolved")
+def list_unresolved_skin_image_storage(
+    administrator: Administrator,
+    db: DbSession,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[dict]:
+    """List ambiguous image uploads for operator investigation without mutating them.
+
+    This is intentionally read-only: age alone cannot prove an upload has stopped,
+    and the storage adapter does not expose a provider-neutral fencing primitive.
+    Object keys, hashes, image bytes and patient identifiers are never returned.
+    """
+    now = datetime.now(timezone.utc)
+    records = db.scalars(
+        select(SkinImageAnalysis)
+        .where(SkinImageAnalysis.storage_status.in_(("pending_upload", "unknown")))
+        .order_by(SkinImageAnalysis.created_at.asc(), SkinImageAnalysis.id.asc())
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "image_record_id": str(record.id),
+            "prediction_id": str(record.prediction_id),
+            "storage_status": record.storage_status,
+            "created_at": record.created_at,
+            "retention_expires_at": record.retention_expires_at,
+            "age_seconds": max(0, int((now - record.created_at).total_seconds())),
+            "automatic_cleanup_blocked": True,
+        }
+        for record in records
+    ]
+
+
 @router.get("/governance")
 def read_governance_overview(
     administrator: Administrator,
