@@ -124,6 +124,39 @@ def test_image_processing_consent_is_a_separate_audited_purpose(db_session: Sess
     assert event.purpose == "skin_image_processing"
 
 
+@pytest.mark.parametrize("storage_status", ["pending_upload", "unknown"])
+def test_retention_never_deletes_pending_or_ambiguous_uploads_by_age_alone(
+    db_session: Session,
+    storage_status: str,
+) -> None:
+    """An old timestamp cannot prove that an external PUT has stopped."""
+    from app.services.prediction_history import purge_expired_skin_image_records
+
+    _, prediction = _owned_image_history(db_session)
+    image = db_session.scalar(
+        select(SkinImageAnalysis).where(
+            SkinImageAnalysis.prediction_id == prediction.id
+        )
+    )
+    assert image is not None
+    expired_at = datetime.now(timezone.utc) - timedelta(days=30)
+    image.storage_status = storage_status
+    image.retention_expires_at = expired_at
+    db_session.commit()
+    storage = FakePrivateStorage()
+
+    result = purge_expired_skin_image_records(
+        db_session,
+        image_storage=storage,
+        as_of=datetime.now(timezone.utc),
+    )
+
+    assert result == {"processed": 0, "deleted": 0, "failed": 0}
+    db_session.refresh(image)
+    assert image.storage_status == storage_status
+    assert storage.deleted == []
+
+
 def test_history_deletion_is_blocked_while_image_upload_is_pending(
     db_session: Session,
 ) -> None:
