@@ -59,6 +59,27 @@ def load_rgb_image(path: Path, image_size: int = DEFAULT_IMAGE_SIZE) -> Image.Im
     return prepare_rgb_image(image, image_size)
 
 
+def validate_label_mapping(
+    labels: list[str], label_to_index: dict[str, int] | None = None
+) -> dict[str, int]:
+    """Build or validate a stable contiguous class-index mapping."""
+    if label_to_index is None:
+        return {label: index for index, label in enumerate(sorted(set(labels)))}
+    if not isinstance(label_to_index, dict) or not label_to_index:
+        raise ValueError("Label mapping must be a non-empty dictionary")
+    if any(not isinstance(label, str) or not label.strip() for label in label_to_index):
+        raise ValueError("Label mapping keys must be non-empty strings")
+    indices = list(label_to_index.values())
+    if any(isinstance(index, bool) or not isinstance(index, int) for index in indices):
+        raise ValueError("Label mapping indices must be integers")
+    if sorted(indices) != list(range(len(indices))):
+        raise ValueError("Label mapping indices must be contiguous from zero")
+    unknown = set(labels) - set(label_to_index)
+    if unknown:
+        raise ValueError("Manifest contains labels absent from label mapping")
+    return dict(label_to_index)
+
+
 def build_image_transform(*, training: bool, image_size: int = DEFAULT_IMAGE_SIZE):
     """Create a conservative transform; training augmentation avoids color jitter."""
     try:
@@ -118,14 +139,7 @@ class SkinImageDataset:
                 )
                 if not labels or any(not label for label in labels):
                     raise ValueError("Manifest contains blank or missing labels")
-                self.label_to_index = label_to_index or {
-                    label: index for index, label in enumerate(labels)
-                }
-                unknown = set(labels) - set(self.label_to_index)
-                if unknown:
-                    raise ValueError("Manifest contains labels absent from label mapping")
-                if len(set(self.label_to_index.values())) != len(self.label_to_index):
-                    raise ValueError("Label mapping indices must be unique")
+                self.label_to_index = validate_label_mapping(labels, label_to_index)
                 self.transform = build_image_transform(
                     training=training, image_size=image_size
                 )
