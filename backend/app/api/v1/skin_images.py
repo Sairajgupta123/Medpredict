@@ -205,7 +205,15 @@ def intake_skin_image(
     finally:
         image.file.close()
 
-    storage: SkinImageStorage = build_skin_image_storage()
+    try:
+        storage: SkinImageStorage = build_skin_image_storage()
+    except Exception as exc:
+        # Invalid runtime configuration or an unavailable SDK must fail closed
+        # with a controlled service response before any intake rows are created.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Private image storage is unavailable; the image was not accepted.",
+        ) from exc
     if isinstance(storage, DisabledSkinImageStorage):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
