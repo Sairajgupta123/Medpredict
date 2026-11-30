@@ -205,7 +205,7 @@ def audit_skin_manifest(
         blockers.append("image_integrity_inspection_not_performed")
     else:
         integrity = report["file_integrity"]
-        if integrity["missing_files"]:
+        if integrity["missing_files"] or integrity["unsafe_paths_rejected"]:
             blockers.append("image_files_missing_or_unsafe")
         if integrity["decode_failures"]:
             blockers.append("image_decode_failures")
