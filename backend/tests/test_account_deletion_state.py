@@ -81,6 +81,51 @@ def test_unknown_image_storage_state_is_retained_for_manual_reconciliation():
         Base.metadata.drop_all(bind=engine)
 
 
+def test_account_deletion_reconciles_failed_image_upload():
+    Base.metadata.create_all(bind=engine)
+    db = Session()
+    try:
+        user = User(
+            email="failed-image-upload-erasure@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+            is_active=False,
+        )
+        db.add(user)
+        db.flush()
+        prediction = Prediction(
+            user_id=user.id,
+            modality="skin_image",
+            status="review_required",
+        )
+        request = AccountDeletionRequest(user_id=user.id, status="processing")
+        db.add_all([prediction, request])
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="private/failed-upload.jpg",
+            content_type="image/jpeg",
+            image_sha256="e" * 64,
+            storage_status="failed",
+        )
+        db.add(image)
+        db.commit()
+
+        prediction_id = prediction.id
+        request_id = request.id
+        storage = NoopStorage()
+        assert process_deletion_request(db, request_id, storage) is True
+
+        db.expire_all()
+        stored_request = db.get(AccountDeletionRequest, request_id)
+        assert stored_request is not None and stored_request.status == "completed"
+        assert db.get(Prediction, prediction_id) is None
+        assert storage.deleted == ["private/failed-upload.jpg"]
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+
+
 def test_account_deletion_refuses_to_erase_an_active_account():
     Base.metadata.create_all(bind=engine)
     db = Session()
