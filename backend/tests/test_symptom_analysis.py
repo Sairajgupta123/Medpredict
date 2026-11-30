@@ -60,6 +60,10 @@ def test_normalize_flags_negated_mentions_separately() -> None:
         "I do not experience a headache.",
         "I don't experience a fever.",
         "Not experiencing a headache.",
+        "My fever is absent.",
+        "The headache is not present.",
+        "The fever was not present yesterday.",
+        "My cough isn't present.",
     ],
 )
 def test_normalize_flags_additional_negation_phrases(text: str) -> None:
