@@ -80,6 +80,22 @@ def test_strips_png_text_metadata() -> None:
         assert "private_note" not in sanitized.info
 
 
+def test_rejects_animated_png() -> None:
+    first = Image.new("RGB", (8, 8), (0, 0, 0))
+    second = Image.new("RGB", (8, 8), (255, 255, 255))
+    buffer = BytesIO()
+    first.save(
+        buffer,
+        format="PNG",
+        save_all=True,
+        append_images=[second],
+        duration=100,
+        loop=0,
+    )
+    with pytest.raises(ValueError, match="Animated"):
+        validate_and_sanitize_skin_image(buffer.getvalue(), "image/png")
+
+
 def test_rejects_animated_webp() -> None:
     first = Image.new("RGB", (8, 8), (0, 0, 0))
     second = Image.new("RGB", (8, 8), (255, 255, 255))
