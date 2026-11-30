@@ -1298,7 +1298,9 @@ def test_review_audit_is_scoped_and_pagination_is_bounded(
         assert "patient_email" not in item
         assert "image_bytes" not in item
 
-def test_skin_image_storage_audit_events_reject_orm_updates_and_deletes() -> None:
+def test_skin_image_storage_audit_events_reject_orm_updates_and_deletes(
+    client: TestClient,
+) -> None:
     """Normal ORM writes cannot rewrite or erase storage reconciliation history."""
     db = TestingSessionLocal()
     event_id = uuid4()
