@@ -53,7 +53,7 @@ def _difference_hash(path: Path) -> int:
         image = ImageOps.exif_transpose(source).convert("L").resize(
             (9, 8), Image.Resampling.LANCZOS
         )
-        pixels = list(image.getdata())
+        pixels = image.tobytes()
     value = 0
     for row in range(8):
         offset = row * 9
