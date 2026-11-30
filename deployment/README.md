@@ -184,10 +184,11 @@ rejections, but does not replace those ingress tests.
 
 ## Scheduled operational jobs
 
-Run the account-erasure worker every 15 minutes from the backend environment:
+Run the account-erasure worker every 15 minutes from the backend environment using
+the privacy-safe wrapper:
 
 ```bash
-python -m app.workers.account_deletion
+bash deployment/run-worker.sh account-deletion
 ```
 
 It claims at most 25 pending or abandoned requests per run (maximum batch size 100),
