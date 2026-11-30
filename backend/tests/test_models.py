@@ -8,6 +8,7 @@ from app.models import (  # noqa: F401 - imports register model metadata
     PredictionFeedback,
     PredictionResult,
     SkinImageAnalysis,
+    SkinImageStorageEvent,
     Symptom,
     User,
     CareRecommendation,
@@ -82,3 +83,24 @@ def test_disease_symptom_links_default_to_unreviewed_and_require_audit() -> None
     assert "ck_disease_symptoms_review_status" in constraints
     assert "ck_disease_symptoms_approval_audit" in constraints
 
+
+
+def test_skin_image_storage_audit_is_append_only_metadata_without_foreign_keys() -> None:
+    """Audit survives owner/image deletion and contains only operational metadata."""
+    table = SkinImageStorageEvent.__table__
+    columns = set(table.c.keys())
+    assert {
+        "image_analysis_id",
+        "operator_identity",
+        "event_type",
+        "previous_status",
+        "resulting_status",
+        "evidence_type",
+        "reason",
+        "created_at",
+    }.issubset(columns)
+    assert not {"object_key", "image_sha256", "image_bytes", "patient_id", "user_id"}.intersection(columns)
+    assert len(table.foreign_keys) == 0
+    constraints = {constraint.name for constraint in table.constraints}
+    assert "ck_skin_image_storage_event_type" in constraints
+    assert "ck_skin_image_storage_event_reason" in constraints
