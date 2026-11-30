@@ -196,6 +196,66 @@ def test_near_duplicate_screening_rejects_invalid_limits(tmp_path) -> None:
         )
 
 
+
+def test_near_duplicate_screening_image_limit_marks_scan_incomplete(tmp_path) -> None:
+    image_root = tmp_path / "images"
+    image_root.mkdir()
+    rows = []
+    for index in range(3):
+        filename = f"image-{index}.png"
+        Image.new("RGB", (64, 64), color=(index * 50, 80, 120)).save(
+            image_root / filename
+        )
+        rows.append(
+            {
+                "image_id": f"i{index}",
+                "image_path": filename,
+                "label": "A" if index < 2 else "B",
+                "patient_id": f"p{index}",
+            }
+        )
+    manifest = tmp_path / "manifest.csv"
+    pd.DataFrame(rows).to_csv(manifest, index=False)
+
+    report = audit_skin_manifest(
+        manifest,
+        image_root,
+        inspect_near_duplicates=True,
+        near_duplicate_max_images=2,
+    )
+
+    screening = report["near_duplicate_screening"]
+    assert screening["images_hashed"] == 2
+    assert screening["images_skipped_after_limit"] == 1
+    assert screening["scan_complete"] is False
+    assert "near_duplicate_screening_incomplete" in report[
+        "training_readiness"
+    ]["blocking_reasons"]
+
+
+def test_near_duplicate_screening_requires_image_inspection(tmp_path) -> None:
+    import pytest
+
+    image_root = tmp_path / "images"
+    image_root.mkdir()
+    manifest = tmp_path / "manifest.csv"
+    pd.DataFrame(
+        {
+            "image_id": ["i1"],
+            "image_path": ["one.png"],
+            "label": ["A"],
+        }
+    ).to_csv(manifest, index=False)
+
+    with pytest.raises(ValueError, match="requires image inspection"):
+        audit_skin_manifest(
+            manifest,
+            image_root,
+            inspect_images=False,
+            inspect_near_duplicates=True,
+        )
+
+
 def test_audit_rejects_path_traversal_and_reports_missing_file(tmp_path) -> None:
     image_root = tmp_path / "images"
     image_root.mkdir()
