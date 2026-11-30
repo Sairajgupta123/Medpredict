@@ -63,7 +63,8 @@ def _difference_hash(path: Path) -> int:
 
 
 def _near_duplicate_summary(
-    hashes: list[int], *, distance_threshold: int, max_comparisons: int
+    hashes: list[int], *, distance_threshold: int, max_comparisons: int,
+    input_truncated: bool = False,
 ) -> dict[str, Any]:
     """Find connected candidate groups with a bounded pairwise Hamming scan."""
     parent = list(range(len(hashes)))
@@ -76,7 +77,7 @@ def _near_duplicate_summary(
 
     comparisons = 0
     matched_pairs = 0
-    complete = True
+    complete = not input_truncated
     for left in range(len(hashes)):
         for right in range(left + 1, len(hashes)):
             if comparisons >= max_comparisons:
@@ -115,6 +116,7 @@ def audit_skin_manifest(
     inspect_near_duplicates: bool = False,
     near_duplicate_distance_threshold: int = 6,
     near_duplicate_max_comparisons: int = 1_000_000,
+    near_duplicate_max_images: int = 2_000,
 ) -> dict[str, Any]:
     """Audit metadata, grouping, file availability, decoding and duplicate content."""
     if isinstance(near_duplicate_distance_threshold, bool) or not isinstance(
@@ -125,6 +127,12 @@ def audit_skin_manifest(
         near_duplicate_max_comparisons, int
     ) or near_duplicate_max_comparisons < 1:
         raise ValueError("near_duplicate_max_comparisons must be a positive integer")
+    if isinstance(near_duplicate_max_images, bool) or not isinstance(
+        near_duplicate_max_images, int
+    ) or near_duplicate_max_images < 1:
+        raise ValueError("near_duplicate_max_images must be a positive integer")
+    if inspect_near_duplicates and not inspect_images:
+        raise ValueError("near-duplicate screening requires image inspection")
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Manifest does not exist: {manifest_path}")
     if not image_root.is_dir():
@@ -193,6 +201,7 @@ def audit_skin_manifest(
     zero_dimension_images = 0
     image_hashes: dict[str, list[tuple[int, str]]] = defaultdict(list)
     perceptual_hashes: list[int] = []
+    near_duplicate_images_skipped = 0
 
     root = image_root.resolve()
     for index, row in frame.iterrows():
@@ -220,7 +229,10 @@ def audit_skin_manifest(
                 width, height = image.size
                 image.verify()
             if inspect_near_duplicates:
-                perceptual_hashes.append(_difference_hash(candidate))
+                if len(perceptual_hashes) < near_duplicate_max_images:
+                    perceptual_hashes.append(_difference_hash(candidate))
+                else:
+                    near_duplicate_images_skipped += 1
             if image_format not in ALLOWED_FORMATS:
                 unsupported_formats += 1
             if width <= 0 or height <= 0:
@@ -252,7 +264,12 @@ def audit_skin_manifest(
             perceptual_hashes,
             distance_threshold=near_duplicate_distance_threshold,
             max_comparisons=near_duplicate_max_comparisons,
+            input_truncated=near_duplicate_images_skipped > 0,
         )
+        report["near_duplicate_screening"]["images_skipped_after_limit"] = (
+            near_duplicate_images_skipped
+        )
+        report["near_duplicate_screening"]["image_limit"] = near_duplicate_max_images
     else:
         report["near_duplicate_screening"] = {
             "enabled": False,
