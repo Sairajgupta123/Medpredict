@@ -130,6 +130,14 @@ def test_admin_governance_reports_aggregate_image_storage_states(
     }
 
 
+def test_patient_cannot_read_admin_storage_governance_metrics(client: TestClient) -> None:
+    response = client.get(
+        "/api/v1/admin/governance",
+        headers=_user_headers("patient"),
+    )
+    assert response.status_code == 403
+
+
 def test_image_intake_rechecks_patient_activation_under_row_lock(
     client: TestClient,
 ) -> None:
