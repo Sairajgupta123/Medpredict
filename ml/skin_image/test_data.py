@@ -51,6 +51,22 @@ def test_patient_grouped_split_has_no_overlap_and_is_deterministic() -> None:
     assert not (groups[1] & groups[2])
 
 
+@pytest.mark.parametrize(
+    "index",
+    [("row-a", "row-b", "row-c"), (1.5, 2.5, 3.5)],
+)
+def test_patient_grouped_split_rejects_non_integer_manifest_index(index) -> None:
+    frame = pd.DataFrame(
+        {
+            "patient_id": ["p1", "p2", "p3"],
+            "label": ["A", "B", "A"],
+        },
+        index=index,
+    )
+    with pytest.raises(ValueError, match="integer row identifiers"):
+        patient_grouped_split(frame)
+
+
 def test_patient_grouped_split_rejects_duplicate_manifest_index() -> None:
     frame = pd.DataFrame(
         {
