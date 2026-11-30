@@ -399,6 +399,7 @@ export type GovernanceOverview = {
     symptoms: Record<string, number>;
     disease_symptom_links: Record<string, number>;
   };
+  skin_image_storage?: Record<string, number>;
   recent_role_changes: Array<{
     id: string;
     target_user_id: string;
