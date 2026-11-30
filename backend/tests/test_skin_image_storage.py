@@ -396,7 +396,7 @@ def test_s3_head_verification_does_not_treat_access_denied_as_missing() -> None:
             raise AccessDenied()
 
     storage = S3PrivateSkinImageStorage(client=AccessDeniedClient(), bucket="private")
-    with pytest.raises(Exception):
+    with pytest.raises(AccessDenied):
         storage.verify_private(
             "skin-images/00000000000000000000000000000012.jpg",
             expected_sha256="c" * 64,
