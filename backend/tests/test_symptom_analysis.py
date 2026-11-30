@@ -158,3 +158,30 @@ def test_normalize_requires_reported_context() -> None:
         json={"text": "I have a cough."},
     )
     assert response.status_code == 422
+
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I have a fever, but I had no fever earlier.",
+        "I had no fever earlier, but I have a fever now.",
+    ],
+)
+def test_normalize_does_not_silently_resolve_conflicting_repeated_mentions(
+    text: str,
+) -> None:
+    response = client.post(
+        "/api/v1/symptoms/normalize",
+        json=request_payload(text),
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert all(
+        item["id"] != "SYM_FEVER" for item in body["matched_symptoms"]
+    )
+    fever = next(
+        item for item in body["contextual_mentions"]
+        if item["id"] == "SYM_FEVER"
+    )
+    assert fever["context_flag"] == "mixed_or_conflicting_context"
