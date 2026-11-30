@@ -1747,3 +1747,70 @@ def test_consent_withdrawal_revokes_stale_scope_when_image_metadata_is_missing(
     finally:
         db.close()
 
+
+
+def test_admin_storage_audit_history_is_read_only_and_redacted(
+    client: TestClient,
+) -> None:
+    """Admins can inspect reconciliation events without patient/storage secrets."""
+    admin_headers = _admin_headers()
+    image_id = uuid4()
+    db = TestingSessionLocal()
+    try:
+        db.add_all([
+            SkinImageStorageEvent(
+                image_analysis_id=image_id,
+                operator_identity="admin@example.test",
+                event_type="verified_present",
+                previous_status="unknown",
+                resulting_status="stored",
+                evidence_type="provider_checksum_match",
+                reason="Provider metadata and checksum were independently verified.",
+            ),
+            SkinImageStorageEvent(
+                image_analysis_id=uuid4(),
+                operator_identity="ops@example.test",
+                event_type="manual_hold",
+                previous_status="pending_upload",
+                resulting_status="unknown",
+                evidence_type="upload_completion_unconfirmed",
+                reason="Upload completion remains uncertain; automatic cleanup blocked.",
+            ),
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    unauthenticated = client.get("/api/v1/admin/skin-image-storage/history")
+    history = client.get(
+        "/api/v1/admin/skin-image-storage/history?limit=1",
+        headers=admin_headers,
+    )
+    second_page = client.get(
+        "/api/v1/admin/skin-image-storage/history?limit=1&offset=1",
+        headers=admin_headers,
+    )
+    invalid_limit = client.get(
+        "/api/v1/admin/skin-image-storage/history?limit=201",
+        headers=admin_headers,
+    )
+    invalid_offset = client.get(
+        "/api/v1/admin/skin-image-storage/history?offset=-1",
+        headers=admin_headers,
+    )
+
+    assert unauthenticated.status_code == 401
+    assert history.status_code == 200
+    assert second_page.status_code == 200
+    assert len(history.json()) == 1
+    assert len(second_page.json()) == 1
+    assert history.json()[0]["image_record_id"] != second_page.json()[0]["image_record_id"]
+    assert invalid_limit.status_code == 422
+    assert invalid_offset.status_code == 422
+    for item in history.json() + second_page.json():
+        assert item["operator_identity"]
+        assert len(item["reason"]) >= 8
+        assert not {
+            "patient_id", "user_id", "prediction_id", "object_key",
+            "image_sha256", "image_bytes",
+        }.intersection(item)
