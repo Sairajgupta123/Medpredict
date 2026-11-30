@@ -53,6 +53,42 @@ See [`postgres-backup-restore.md`](postgres-backup-restore.md) for the operator 
 
 These scripts do not replace managed PostgreSQL point-in-time recovery, off-site encrypted storage, scheduled execution, or a successful restore drill. Keep the production gate blocked until those controls are configured and tested.
 
+### Production backup schedule contract
+
+The repository does not provision a scheduler, remote backup destination, encryption key,
+or managed-database point-in-time recovery. Configure these controls in the hosting
+platform before treating PostgreSQL as protected:
+
+- Define an owner-approved recovery point objective (RPO) and recovery time objective
+  (RTO). Set the backup cadence to meet that RPO; do not assume the example's 14-day
+  local file cleanup is a backup retention policy.
+- Prefer managed PostgreSQL automated backups and point-in-time recovery. Add a
+  scheduled `pg_dump` export only as a separately monitored recovery layer.
+- Run `bash deployment/postgres-backup.sh` from a restricted backend operations
+  environment using a dedicated read-only backup role, protected `PGPASSFILE`,
+  TLS-enforced database URL, and a private temporary workspace.
+- After the script succeeds, copy both the `.dump` archive and matching `.sha256`
+  file to a separate encrypted storage account using workload identity or a
+  short-lived credential. Verify the remote checksum after upload; do not treat
+  a local-only file as an off-site backup.
+- Use a non-overlapping scheduler job. Alert on non-zero exit, missing expected
+  backup, remote upload/checksum mismatch, unexpected archive-size changes, or
+  backup age exceeding the approved RPO. Never include connection strings,
+  password-file contents or patient data in job logs.
+- Perform a restore drill at an operator-defined cadence and after material
+  infrastructure/schema changes. Restore only to a newly provisioned isolated
+  database, run Alembic and synthetic application smoke tests, measure actual
+  restore duration against the RTO, and record evidence in the release record.
+- Retain backups according to the approved legal, privacy and recovery policy.
+  Apply encryption at rest, least-privilege access, deletion controls and
+  lifecycle rules to the remote destination. Keep encryption keys independent
+  from the backup objects.
+
+The backup script's local lock prevents concurrent runs on one shared filesystem;
+it is not a distributed lock across separate runners. Ensure the scheduler itself
+prevents overlapping jobs or uses a shared distributed lock when multiple runners
+can execute the same backup schedule.
+
 ## Database connection and migration operations
 
 The API uses SQLAlchemy connection pre-ping, a bounded connection pool, a 30-second pool wait limit, a 30-minute connection recycle interval, and a 5-second PostgreSQL connection timeout by default. Tune these settings to the managed database connection limit and number of API replicas. The combined maximum is approximately `replicas × (DATABASE_POOL_SIZE + DATABASE_MAX_OVERFLOW)`. Keep that total below the database application connection budget, leaving capacity for migrations, workers, monitoring, and administration.
