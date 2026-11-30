@@ -59,7 +59,7 @@ export FAKE_WORKER_SUMMARY="Skin-image retention batch: processed=3 deleted=3 fa
 output="$(bash "$ROOT/run-worker.sh" skin-image-retention 2>&1)"
 grep -q 'Skin-image retention batch: processed=3 deleted=3 failed=0 possible_backlog=false' <<<"$output"
 grep -q 'worker_run name=skin_image_retention status=success exit_code=0 duration_seconds=' <<<"$output"
-if grep -q 'sensitive-stdout@example.test\\|sensitive-stderr@example.test\\|image-key=do-not-print\\|token=do-not-print' <<<"$output"; then
+if grep -Eq 'sensitive-stdout@example.test|sensitive-stderr@example.test|image-key=do-not-print|token=do-not-print' <<<"$output"; then
   echo "Skin-image retention wrapper leaked raw worker output." >&2; exit 1
 fi
 
