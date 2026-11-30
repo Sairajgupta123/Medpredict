@@ -59,6 +59,29 @@ def test_audit_rejects_path_traversal_and_reports_missing_file(tmp_path) -> None
     assert report["file_integrity"]["missing_files"] == 1
 
 
+def test_audit_rejects_symlink_to_file_outside_image_root(tmp_path) -> None:
+    image_root = tmp_path / "images"
+    image_root.mkdir()
+    outside = tmp_path / "outside.png"
+    Image.new("RGB", (32, 32), color="red").save(outside)
+    (image_root / "linked.png").symlink_to(outside)
+    manifest = tmp_path / "manifest.csv"
+    pd.DataFrame(
+        {
+            "image_id": ["image-1"],
+            "image_path": ["linked.png"],
+            "label": ["A"],
+            "patient_id": ["patient-1"],
+        }
+    ).to_csv(manifest, index=False)
+
+    report = audit_skin_manifest(manifest, image_root)
+
+    assert report["file_integrity"]["unsafe_paths_rejected"] == 1
+    assert report["file_integrity"]["missing_files"] == 0
+    assert "image_files_missing_or_unsafe" in report["training_readiness"]["blocking_reasons"]
+
+
 def test_audit_requires_manifest_columns(tmp_path) -> None:
     image_root = tmp_path / "images"
     image_root.mkdir()
