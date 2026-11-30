@@ -159,8 +159,18 @@ def delete_user_history_item(
                     "blocked until private object-storage cleanup is configured."
                 ),
             )
+        if image_record.storage_status == "pending_upload":
+            # The storage PUT may still be running. Deleting now could race a
+            # late successful PUT and leave an orphaned private object.
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Image upload is still pending. History deletion is blocked "
+                    "until the upload operation has reached a terminal state."
+                ),
+            )
         if image_record.storage_status not in {
-            "pending_upload", "failed", "stored", "deletion_pending", "deleted"
+            "failed", "stored", "deletion_pending", "deleted"
         }:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
