@@ -189,7 +189,7 @@ def normalize_symptoms(
                 start = padded_text.find(needle, start + 1)
 
     accepted_spans: list[tuple[int, int]] = []
-    accepted: dict[str, tuple[Symptom, str]] = {}
+    occurrences: dict[str, tuple[Symptom, list[str]]] = {}
     for start, width, symptom in sorted(
         candidates, key=lambda candidate: (-candidate[1], candidate[0])
     ):
@@ -199,22 +199,32 @@ def normalize_symptoms(
         accepted_spans.append((start, end))
         # Subtract the leading padding character before inspecting the original normalized text.
         status = _scope_status(normalized, max(0, start - 1))
-        accepted[symptom.id] = (symptom, status)
+        if symptom.id not in occurrences:
+            occurrences[symptom.id] = (symptom, [])
+        occurrences[symptom.id][1].append(status)
 
     matched = []
     contextual = []
-    for symptom, status in sorted(
-        accepted.values(), key=lambda item: item[0].id
+    for symptom, statuses in sorted(
+        occurrences.values(), key=lambda item: item[0].id
     ):
         item = {
             "id": symptom.id,
             "label": symptom.label,
             "category": symptom.category,
         }
-        if status == "explicit_mention_unresolved":
+        distinct_statuses = set(statuses)
+        if distinct_statuses == {"explicit_mention_unresolved"}:
             matched.append(item)
         else:
-            contextual.append({**item, "context_flag": status})
+            # Repeated mentions with conflicting scope are never silently resolved
+            # by whichever occurrence happened to be processed last.
+            context_flag = (
+                next(iter(distinct_statuses))
+                if len(distinct_statuses) == 1
+                else "mixed_or_conflicting_context"
+            )
+            contextual.append({**item, "context_flag": context_flag})
 
     # Remove every recognized phrase, then ignore common grammatical filler.
     # Any remaining token is deliberately surfaced as unsupported text rather
