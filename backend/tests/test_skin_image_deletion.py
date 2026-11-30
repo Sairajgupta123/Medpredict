@@ -1054,3 +1054,48 @@ def test_consent_revocation_does_not_finalize_after_newer_worker_takes_lease(
     assert has_active_skin_image_consent(
         db_session, prediction.id, purpose="skin_image_history"
     )
+
+def test_retention_does_not_finalize_after_account_erasure_takes_image_lease(
+    db_session: Session,
+) -> None:
+    """The retention worker must yield when account erasure replaces its image lease."""
+    from app.services.prediction_history import (
+        purge_expired_skin_image_records,
+        set_skin_image_retention_expiry,
+    )
+
+    owner, prediction = _owned_image_history(db_session)
+    expiry = datetime.now(timezone.utc) + timedelta(minutes=1)
+    image = set_skin_image_retention_expiry(
+        db_session,
+        owner.id,
+        prediction.id,
+        expires_at=expiry,
+        policy_version="retention-policy-v2",
+    )
+    image_id = image.id
+    account_erasure_lease = datetime.now(timezone.utc) + timedelta(seconds=3)
+
+    class AccountErasureTakingStorage(FakePrivateStorage):
+        def delete_private(self, object_key: str) -> None:
+            super().delete_private(object_key)
+            current = db_session.get(SkinImageAnalysis, image_id)
+            assert current is not None
+            current.storage_status = "deletion_pending"
+            current.deletion_requested_at = account_erasure_lease
+            db_session.commit()
+
+    summary = purge_expired_skin_image_records(
+        db_session,
+        image_storage=AccountErasureTakingStorage(),
+        as_of=expiry + timedelta(seconds=1),
+    )
+
+    assert summary == {"processed": 1, "deleted": 0, "failed": 0}
+    db_session.expire_all()
+    retained = db_session.get(SkinImageAnalysis, image_id)
+    assert retained is not None
+    assert retained.storage_status == "deletion_pending"
+    assert retained.deletion_requested_at.replace(tzinfo=timezone.utc) == account_erasure_lease
+    assert retained.retention_expires_at == expiry.replace(tzinfo=None)
+
