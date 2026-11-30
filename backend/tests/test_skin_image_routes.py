@@ -2028,6 +2028,83 @@ def test_admin_reconciliation_only_marks_upload_stored_on_positive_integrity_mat
         db.close()
 
 
+
+def test_admin_reconciliation_cannot_reverify_a_resolved_image_or_duplicate_audit(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A resolved upload leaves the unresolved queue and cannot append duplicate verification events."""
+    from app.api.v1 import admin as admin_routes
+
+    db = TestingSessionLocal()
+    try:
+        patient = User(
+            email=f"reconcile-repeat-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        db.add(patient)
+        db.flush()
+        prediction = Prediction(user_id=patient.id, modality="skin_image")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key=f"skin-images/{uuid4().hex}.jpg",
+            content_type="image/jpeg",
+            image_sha256="f" * 64,
+            storage_status="unknown",
+        )
+        db.add(image)
+        db.commit()
+        image_id = image.id
+    finally:
+        db.close()
+
+    class PresentStorage:
+        calls = 0
+
+        def verify_private(self, object_key, *, expected_sha256, expected_content_type):
+            self.calls += 1
+            assert expected_sha256 == "f" * 64
+            assert expected_content_type == "image/jpeg"
+            return True
+
+    storage = PresentStorage()
+    monkeypatch.setattr(admin_routes, "build_skin_image_storage", lambda: storage)
+    headers = _admin_headers()
+    params = {"reason": "Operator verified the private object metadata."}
+
+    first = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        headers=headers,
+        params=params,
+    )
+    second = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        headers=headers,
+        params=params,
+    )
+
+    assert first.status_code == 200
+    assert first.json()["storage_status"] == "stored"
+    assert second.status_code == 404
+    assert storage.calls == 1
+
+    db = TestingSessionLocal()
+    try:
+        image = db.get(SkinImageAnalysis, image_id)
+        assert image is not None
+        assert image.storage_status == "stored"
+        events = db.query(SkinImageStorageEvent).filter_by(
+            image_analysis_id=image_id
+        ).all()
+        assert len(events) == 1
+        assert events[0].event_type == "verified_present"
+    finally:
+        db.close()
+
+
 def test_admin_reconciliation_rejects_short_reason_without_mutation(
     client: TestClient,
 ) -> None:
