@@ -2032,3 +2032,110 @@ def test_admin_reconciliation_rejects_short_reason_without_mutation(
         ).count() == 0
     finally:
         db.close()
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_status"),
+    [
+        ("integrity", 409),
+        ("unavailable", 503),
+    ],
+)
+def test_admin_reconciliation_fails_closed_without_changing_unresolved_state(
+    client: TestClient,
+    monkeypatch,
+    failure: str,
+    expected_status: int,
+) -> None:
+    from app.api.v1 import admin as admin_routes
+    from app.services.skin_image_storage import SkinImageStorageIntegrityError
+
+    db = TestingSessionLocal()
+    try:
+        patient = User(
+            email=f"reconcile-failure-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        db.add(patient)
+        db.flush()
+        prediction = Prediction(user_id=patient.id, modality="skin_image")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key=f"skin-images/{uuid4().hex}.jpg",
+            content_type="image/jpeg",
+            image_sha256="d" * 64,
+            storage_status="pending_upload",
+        )
+        db.add(image)
+        db.commit()
+        image_id = image.id
+    finally:
+        db.close()
+
+    class FailingVerificationStorage:
+        def verify_private(self, object_key, *, expected_sha256, expected_content_type):
+            if failure == "integrity":
+                raise SkinImageStorageIntegrityError("metadata mismatch")
+            raise RuntimeError("storage unavailable")
+
+    monkeypatch.setattr(
+        admin_routes,
+        "build_skin_image_storage",
+        lambda: FailingVerificationStorage(),
+    )
+    response = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        headers=_admin_headers(),
+        params={"reason": "Operator reviewed storage verification failure."},
+    )
+
+    assert response.status_code == expected_status
+    db = TestingSessionLocal()
+    try:
+        refreshed = db.get(SkinImageAnalysis, image_id)
+        assert refreshed is not None
+        assert refreshed.storage_status == "pending_upload"
+        assert db.query(SkinImageStorageEvent).filter_by(
+            image_analysis_id=image_id
+        ).count() == 0
+    finally:
+        db.close()
+
+
+def test_non_admin_cannot_reconcile_unresolved_image_upload(
+    client: TestClient,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        patient = User(
+            email=f"reconcile-auth-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        db.add(patient)
+        db.flush()
+        prediction = Prediction(user_id=patient.id, modality="skin_image")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key=f"skin-images/{uuid4().hex}.jpg",
+            content_type="image/jpeg",
+            image_sha256="e" * 64,
+            storage_status="unknown",
+        )
+        db.add(image)
+        db.commit()
+        image_id = image.id
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        headers=_user_headers("patient"),
+        params={"reason": "Patient cannot perform admin reconciliation."},
+    )
+    assert response.status_code == 403
