@@ -188,7 +188,7 @@ def test_near_duplicate_screening_rejects_invalid_limits(tmp_path) -> None:
             image_root,
             near_duplicate_distance_threshold=65,
         )
-    with pytest.raises(ValueError, match="comparison_limit"):
+    with pytest.raises(ValueError, match="near_duplicate_max_comparisons"):
         audit_skin_manifest(
             manifest,
             image_root,
