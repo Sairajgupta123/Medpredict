@@ -200,8 +200,8 @@ account as fully erased until the request reaches `completed`.
 Run the authentication throttle and email-verification token cleanups daily:
 
 ```bash
-python -m app.workers.auth_rate_limit_cleanup
-python -m app.workers.email_verification_cleanup
+bash deployment/run-worker.sh auth-rate-limit-cleanup
+bash deployment/run-worker.sh email-verification-cleanup
 ```
 
 Each job deletes a bounded batch and prints aggregate counts only. Schedule repeated
@@ -214,7 +214,7 @@ When private skin-image storage is deliberately enabled, also schedule the bound
 retention worker from the backend environment (for example, every 15 minutes):
 
 ```bash
-python -m app.workers.skin_image_retention
+bash deployment/run-worker.sh skin-image-retention
 ```
 
 The worker processes at most 100 expired image records per run by default (maximum 500),
