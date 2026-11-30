@@ -1901,6 +1901,42 @@ def test_catalog_match_returns_only_approved_overlap_and_no_probability(
     assert "not a probability" in body["disclaimer"]
 
 
+def test_catalog_match_orders_by_confirmed_overlap_then_ratio(
+    client: TestClient,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        broad = _approved_disease("DIS_MATCH_BROAD", "Broad Catalog Match")
+        narrow = _approved_disease("DIS_MATCH_NARROW", "Narrow Catalog Match")
+        fever = _approved_symptom("SYM_RANK_FEVER", "Fever")
+        cough = _approved_symptom("SYM_RANK_COUGH", "Cough")
+        headache = _approved_symptom("SYM_RANK_HEADACHE", "Headache")
+        db.add_all([broad, narrow, fever, cough, headache])
+        db.flush()
+        db.add_all([
+            _approved_link(broad, fever),
+            _approved_link(broad, cough),
+            _approved_link(broad, headache),
+            _approved_link(narrow, fever),
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post(
+        "/api/v1/symptoms/catalog-match",
+        json={"symptom_ids": ["SYM_RANK_FEVER", "SYM_RANK_COUGH"]},
+    )
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert [item["disease_code"] for item in results] == [
+        "DIS_MATCH_BROAD",
+        "DIS_MATCH_NARROW",
+    ]
+    assert [item["matched_symptom_count"] for item in results] == [2, 1]
+    assert [item["catalog_overlap_ratio"] for item in results] == [0.6667, 1.0]
+
+
 def test_catalog_match_rejects_unknown_or_unapproved_symptom_ids(
     client: TestClient,
 ) -> None:
