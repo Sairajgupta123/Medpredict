@@ -267,6 +267,13 @@ addresses, password data, or role mutation actions. Patients and reviewers recei
 The endpoint is an operational monitoring view; it does not certify reviewer qualifications
 or establish clinical validation of any catalog content.
 
+Administrators can inspect ambiguous image uploads through
+`GET /api/v1/admin/skin-image-storage/unresolved?limit=50`. This read-only queue returns only
+opaque record references, storage state, timestamps and age. It never returns object keys, image
+hashes, patient identifiers or image bytes. It does not offer an age-based "mark failed" or delete
+action: a delayed object-store PUT may still complete after a client timeout, so each record must
+be reconciled against provider evidence and the upload operation before cleanup is authorized.
+
 ## Database foundation
 
 - SQLAlchemy 2.x declarative base: `app.db.base.Base`
