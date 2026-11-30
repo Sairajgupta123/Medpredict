@@ -313,6 +313,32 @@ export default async function AdminGovernancePage({ searchParams }: AdminPagePro
             </div>
 
             <div className="admin-section-heading admin-subsection">
+              <div><span className="eyebrow">IMAGE PRIVACY OPERATIONS</span><h2>Skin-image storage lifecycle</h2></div>
+              <span className="review-count">{total(data.skin_image_storage ?? {})} RECORDS</span>
+            </div>
+            <div className="admin-catalog-grid">
+              {(["pending_upload", "unknown", "stored", "deletion_pending", "deleted", "failed"] as const).map((state) => (
+                <article className="admin-catalog-card" key={state}>
+                  <div className="admin-catalog-title">
+                    <h3>{statusLabel(state)}</h3>
+                    <strong>{data.skin_image_storage?.[state] ?? 0}</strong>
+                  </div>
+                  <p className="admin-scope-hint">
+                    {state === "unknown" || state === "pending_upload"
+                      ? "Requires reconciliation before automated deletion."
+                      : state === "deletion_pending"
+                        ? "Deletion is awaiting completion or retry."
+                        : state === "stored"
+                          ? "Private image objects currently marked stored."
+                          : state === "deleted"
+                            ? "Image objects confirmed deleted."
+                            : "Terminal upload failures awaiting retention cleanup."}
+                  </p>
+                </article>
+              ))}
+            </div>
+
+            <div className="admin-section-heading admin-subsection">
               <div><span className="eyebrow">ACCESS AUDIT</span><h2>Recent reviewer role changes</h2></div>
               <span className="review-count">{data.recent_role_changes.length} EVENTS</span>
             </div>
