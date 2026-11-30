@@ -72,6 +72,17 @@ def test_resolve_image_path_blocks_path_traversal(tmp_path) -> None:
         resolve_image_path(root, "../../outside.png")
 
 
+def test_resolve_image_path_rejects_symlink_escape(tmp_path) -> None:
+    root = tmp_path / "images"
+    root.mkdir()
+    outside = tmp_path / "outside.png"
+    outside.touch()
+    (root / "linked.png").symlink_to(outside)
+
+    with pytest.raises(ValueError, match="escapes"):
+        resolve_image_path(root, "linked.png")
+
+
 def test_resolve_image_path_accepts_relative_path(tmp_path) -> None:
     root = tmp_path / "images"
     root.mkdir()
