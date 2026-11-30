@@ -61,6 +61,8 @@ def test_normalize_flags_negated_mentions_separately() -> None:
         "I don't experience a fever.",
         "Not experiencing a headache.",
         "My fever is absent.",
+        "I no longer have a fever.",
+        "My fever is no longer present.",
         "The headache is not present.",
         "The fever was not present yesterday.",
         "My fever isn't present.",
