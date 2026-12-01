@@ -936,15 +936,25 @@ def list_skin_image_review_events(
 
     if user.role not in {"reviewer", "admin"}:
         raise HTTPException(status_code=403, detail="Image reviewer permission required.")
-    user = _lock_active_reviewer_account(db, user)
     try:
         parsed_id = UUID(prediction_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail="Review history not found.") from exc
-    # Serialize audit-history reads with consent withdrawal and reassignment.
+    # Follow the same parent -> reviewer -> image lock order as assignment,
+    # review submission and image retrieval. This also prevents audit reads
+    # racing owner history deletion or account erasure.
+    prediction = db.scalar(
+        select(Prediction)
+        .where(Prediction.id == parsed_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if prediction is None or prediction.modality not in {"skin_image", "combined"}:
+        raise HTTPException(status_code=404, detail="Review history not found.")
+    user = _lock_active_reviewer_account(db, user)
     image_record = db.scalar(
         select(SkinImageAnalysis)
-        .where(SkinImageAnalysis.prediction_id == parsed_id)
+        .where(SkinImageAnalysis.prediction_id == prediction.id)
         .with_for_update()
     )
     if image_record is None or (
