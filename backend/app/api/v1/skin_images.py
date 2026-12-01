@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import String, cast, or_, select
 
 from app.api.dependencies import Administrator, CurrentUser, DbSession
 from app.core.config import get_settings
@@ -645,8 +645,7 @@ def list_skin_image_review_queue(
             .where(
                 CatalogReviewerScope.reviewer_id == user.id,
                 CatalogReviewerScope.scope_type == "skin_image",
-                func.replace(CatalogReviewerScope.scope_key, "-", "")
-                == func.replace(cast(Prediction.id, String), "-", ""),
+                CatalogReviewerScope.scope_key == cast(Prediction.id, String),
                 CatalogReviewerScope.revoked_at.is_(None),
             )
             .exists()
