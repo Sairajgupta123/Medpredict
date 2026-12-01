@@ -221,10 +221,15 @@ def test_patient_cannot_access_reviewer_queue_or_audit(
 
 
 
-def test_revoked_review_consent_blocks_reviewer_image_even_with_stale_scope(
+@pytest.mark.parametrize(
+    "revoked_purpose",
+    ["skin_image_processing", "skin_image_review"],
+)
+def test_revoked_image_consent_blocks_reviewer_queue_and_access_even_with_stale_scope(
     client: TestClient,
+    revoked_purpose: str,
 ) -> None:
-    """A leftover scope grant must never override the latest consent decision."""
+    """A leftover scope grant must never override either image-consent decision."""
     db = TestingSessionLocal()
     try:
         administrator = User(
@@ -278,7 +283,7 @@ def test_revoked_review_consent_blocks_reviewer_image_even_with_stale_scope(
             ),
             PredictionConsentEvent(
                 prediction_id=prediction.id,
-                purpose="skin_image_review",
+                purpose=revoked_purpose,
                 action="revoked",
                 policy_version="v1",
                 captured_at=consent_time + timedelta(seconds=1),
