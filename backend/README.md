@@ -68,9 +68,7 @@ issued-at timestamp, and expiration. The access-token lifetime is configurable t
 `ACCESS_TOKEN_EXPIRE_MINUTES` (default 30 minutes). Production startup rejects the built-in
 development secret and requires a secret of at least 32 characters.
 
-Email verification, password reset, refresh tokens, token revocation, account deletion, rate limiting,
-and multi-factor authentication are not implemented yet. Logout on a stateless access token is not
-represented as a fake server-side action; revocation/refresh-token design is a separate security step.
+Email verification, password reset, account deletion requests, token revocation, and database-backed authentication rate limiting are implemented. Refresh-token rotation and multi-factor authentication remain deferred. Authentication throttling currently applies per normalized email identifier: login is limited to 10 attempts per 15 minutes; registration to 5 per hour; password-reset requests and email-verification requests to 3 per hour each. Counters are stored as HMAC-SHA256-derived keys in PostgreSQL and return HTTP 429 with `Retry-After` when exceeded. This is not IP/network-level abuse protection; production ingress still needs trusted proxy, gateway, or WAF limits. Expired throttle buckets can be cleaned with `python -m app.workers.auth_rate_limit_cleanup` (bounded batches; schedule daily). Logout increments the account token version and revokes all of that account's access tokens.
 
 ## Medical catalog API
 
