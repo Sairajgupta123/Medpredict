@@ -2546,3 +2546,63 @@ def test_skin_image_intake_marks_unknown_after_ambiguous_database_confirmation(
         assert image_record.object_key == storage.deleted[0]
     finally:
         db.close()
+
+
+def test_owner_image_retrieval_blocks_deletion_pending_even_with_active_consent(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A deletion lease blocks reads before object storage is contacted."""
+    from app.api.v1 import skin_images
+
+    def unexpected_storage():
+        raise AssertionError("storage must not be accessed while deletion is pending")
+
+    monkeypatch.setattr(skin_images, "build_skin_image_storage", unexpected_storage)
+
+    db = TestingSessionLocal()
+    try:
+        owner = User(
+            email=f"skin-owner-deleting-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        db.add(owner)
+        db.flush()
+        prediction = Prediction(
+            user_id=owner.id,
+            modality="skin_image",
+            status="pending",
+        )
+        db.add(prediction)
+        db.flush()
+        db.add_all([
+            SkinImageAnalysis(
+                prediction_id=prediction.id,
+                object_key="private/owner-deletion-pending-test",
+                content_type="image/png",
+                image_sha256="2" * 64,
+                storage_status="deletion_pending",
+                deletion_requested_at=datetime.now(timezone.utc),
+            ),
+            PredictionConsentEvent(
+                prediction_id=prediction.id,
+                purpose="skin_image_history",
+                action="granted",
+                policy_version="v1",
+                captured_at=datetime.now(timezone.utc),
+            ),
+        ])
+        db.commit()
+        prediction_id = str(prediction.id)
+        owner_token = create_access_token(owner.id)
+    finally:
+        db.close()
+
+    response = client.get(
+        f"/api/v1/skin-images/{prediction_id}",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    )
+
+    assert response.status_code == 404
+    assert "not available" in response.json()["detail"].lower()
