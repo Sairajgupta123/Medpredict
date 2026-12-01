@@ -2942,6 +2942,11 @@ def test_reviewer_deactivation_revokes_scopes_and_returns_open_assignments(
         assert scope is not None
         assert scope.revoked_at is not None
         assert scope.revoked_by == administrator.id
+        assert db.query(CatalogReviewerScopeEvent).filter_by(
+            scope_id=scope_id,
+            reviewer_id=reviewer_id,
+            event_type="revoked",
+        ).count() == 1
         assert db.query(SkinImageReviewEvent).filter_by(
             prediction_id=prediction_id,
             event_type="unassigned",
@@ -2962,3 +2967,11 @@ def test_reviewer_deactivation_revokes_scopes_and_returns_open_assignments(
         headers={"Authorization": f"Bearer {reviewer_token}"},
     )
     assert queue.status_code in {401, 403}
+
+    # Deactivation is deliberately non-repeatable and must not duplicate audit events.
+    repeated = client.post(
+        f"/api/v1/admin/reviewers/{reviewer_id}/deactivate",
+        headers={"Authorization": f"Bearer {administrator_token}"},
+        json={"reason": "Repeated deactivation request."},
+    )
+    assert repeated.status_code == 409
