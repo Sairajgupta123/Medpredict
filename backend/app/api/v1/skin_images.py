@@ -650,7 +650,13 @@ def assign_skin_image_review(
     reason = payload.reason.strip()
     if len(reason) < 8 or len(reason) > 1000:
         raise HTTPException(status_code=422, detail="Assignment reason must be 8–1,000 characters.")
-    prediction = db.get(Prediction, parsed_id)
+    # Match history deletion lock order before touching the image row.
+    prediction = db.scalar(
+        select(Prediction)
+        .where(Prediction.id == parsed_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if prediction is None or prediction.modality not in {"skin_image", "combined"}:
         raise HTTPException(status_code=404, detail="Skin image review item not found.")
     # Match grant/deactivation lock order: reviewer account first, image second.
@@ -766,7 +772,14 @@ def submit_skin_image_review(
         raise HTTPException(status_code=422, detail="Review reason must be 8–1,000 characters.")
     if payload.outcome not in {"capture_adequate", "unable_to_assess"}:
         raise HTTPException(status_code=422, detail="Outcome must be capture_adequate or unable_to_assess.")
-    prediction = db.get(Prediction, parsed_id)
+    # Match history deletion and consent revocation lock order: prediction first,
+    # then the image row. This prevents review writes racing parent deletion.
+    prediction = db.scalar(
+        select(Prediction)
+        .where(Prediction.id == parsed_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if prediction is None or prediction.modality not in {"skin_image", "combined"}:
         raise HTTPException(status_code=404, detail="Skin image review item not found.")
     image_record = db.scalar(
@@ -830,7 +843,13 @@ def retrieve_assigned_review_image(
         parsed_id = UUID(prediction_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail="Review image not found.") from exc
-    prediction = db.get(Prediction, parsed_id)
+    # Lock the parent before the image, matching deletion and consent flows.
+    prediction = db.scalar(
+        select(Prediction)
+        .where(Prediction.id == parsed_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if prediction is None or prediction.modality not in {"skin_image", "combined"}:
         raise HTTPException(status_code=404, detail="Review image not found.")
     # Hold the same image-row lock used by assignment and consent revocation
@@ -1053,7 +1072,9 @@ def get_owner_skin_image_review_status(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail="Image history item not found.") from exc
 
-    prediction = get_owned_prediction(db, user.id, parsed_id)
+    # Parent-first locking keeps owner status reads ordered with history
+    # deletion and other image state transitions.
+    prediction = get_owned_prediction_for_update(db, user.id, parsed_id)
     if prediction.modality not in {"skin_image", "combined"}:
         raise HTTPException(status_code=404, detail="Image history item not found.")
 
