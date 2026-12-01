@@ -25,6 +25,7 @@ from app.services.skin_image_storage import (
 from app.services.skin_image_storage_factory import build_skin_image_storage
 from app.services.prediction_history import (
     get_owned_prediction,
+    get_owned_prediction_for_update,
     has_active_skin_image_consent,
 )
 from app.services.skin_image_validation import (
@@ -373,7 +374,11 @@ def revoke_skin_image_review_consent(
         parsed_id = UUID(prediction_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail="Image history item not found.") from exc
-    prediction = get_owned_prediction(db, user.id, parsed_id)
+    # Take the parent-row lock before the image-row lock, matching history
+    # deletion and account-erasure lock order. This prevents a concurrent
+    # deletion from removing the prediction between ownership lookup and the
+    # consent event write.
+    prediction = get_owned_prediction_for_update(db, user.id, parsed_id)
     if prediction.modality not in {"skin_image", "combined"}:
         raise HTTPException(status_code=409, detail="Human image-review consent applies only to image submissions.")
 
