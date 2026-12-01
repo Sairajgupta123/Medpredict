@@ -1002,10 +1002,18 @@ def list_skin_image_review_events(
         db, user, parsed_id
     ):
         raise HTTPException(status_code=403, detail="Active skin-image review scope required.")
-    if user.role != "admin" and not has_active_skin_image_consent(
-        db, parsed_id, purpose="skin_image_review"
+    if user.role != "admin" and (
+        not has_active_skin_image_consent(
+            db, parsed_id, purpose="skin_image_processing"
+        )
+        or not has_active_skin_image_consent(
+            db, parsed_id, purpose="skin_image_review"
+        )
     ):
-        raise HTTPException(status_code=403, detail="Active human-review consent is required.")
+        raise HTTPException(
+            status_code=403,
+            detail="Active image-processing and human-review consent are required.",
+        )
     rows = db.execute(
         select(SkinImageReviewEvent, User)
         .join(User, User.id == SkinImageReviewEvent.actor_id)
