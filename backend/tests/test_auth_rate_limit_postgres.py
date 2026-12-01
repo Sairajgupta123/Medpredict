@@ -19,7 +19,6 @@ from app.db.session import SessionLocal, engine
 from app.models.auth_rate_limit import AuthRateLimitBucket
 
 
-@pytest.mark.postgresql
 def test_postgres_auth_rate_limit_upsert_is_race_safe_across_sessions() -> None:
     """Only the configured number of concurrent requests may pass one bucket."""
     if engine.dialect.name != "postgresql":
