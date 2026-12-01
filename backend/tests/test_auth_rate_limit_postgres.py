@@ -5,6 +5,7 @@ applies Alembic migrations before running pytest. It skips on SQLite-only runs.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+import os
 import hashlib
 import hmac
 from uuid import uuid4
@@ -21,8 +22,10 @@ from app.models.auth_rate_limit import AuthRateLimitBucket
 
 def test_postgres_auth_rate_limit_upsert_is_race_safe_across_sessions() -> None:
     """Only the configured number of concurrent requests may pass one bucket."""
+    if os.environ.get("CI", "").lower() != "true":
+        pytest.skip("PostgreSQL concurrency test runs in the configured CI service.")
     if engine.dialect.name != "postgresql":
-        pytest.skip("PostgreSQL concurrency test requires the CI PostgreSQL service.")
+        pytest.skip("PostgreSQL concurrency test requires PostgreSQL.")
 
     identity = f"concurrency-{uuid4()}@example.invalid"
     scope = "concurrency_test"
