@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel
-from sqlalchemy import String, cast, or_, select
+from sqlalchemy import or_, select
 
 from app.api.dependencies import Administrator, CurrentUser, DbSession
 from app.core.config import get_settings
@@ -640,19 +640,30 @@ def list_skin_image_review_queue(
         .order_by(SkinImageAnalysis.assigned_at.asc(), SkinImageAnalysis.id.asc())
     )
     if user.role != "admin":
-        exact_scope = (
-            select(CatalogReviewerScope.id)
-            .where(
+        # Scope keys are stored as strings for the shared catalog-scope table,
+        # while prediction IDs are native UUIDs. Resolve the reviewer's active
+        # image scopes once, parse valid UUIDs, then let PostgreSQL use the
+        # prediction primary-key index. This avoids per-row queries and fragile
+        # UUID-to-text casts in a correlated EXISTS predicate.
+        scope_keys = db.scalars(
+            select(CatalogReviewerScope.scope_key).where(
                 CatalogReviewerScope.reviewer_id == user.id,
                 CatalogReviewerScope.scope_type == "skin_image",
-                CatalogReviewerScope.scope_key == cast(Prediction.id, String),
                 CatalogReviewerScope.revoked_at.is_(None),
+                CatalogReviewerScope.scope_key.is_not(None),
             )
-            .exists()
-        )
+        ).all()
+        scoped_prediction_ids: set[UUID] = set()
+        for scope_key in scope_keys:
+            try:
+                scoped_prediction_ids.add(UUID(scope_key))
+            except (TypeError, ValueError):
+                continue
+        if not scoped_prediction_ids:
+            return []
         statement = statement.where(
             SkinImageAnalysis.assigned_reviewer_id == user.id,
-            exact_scope,
+            Prediction.id.in_(scoped_prediction_ids),
         )
 
     rows = db.execute(statement).all()
