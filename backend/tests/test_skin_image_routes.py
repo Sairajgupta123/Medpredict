@@ -3035,6 +3035,7 @@ def test_prediction_review_events_require_current_assignment_scope_and_consent(
             granted_by=administrator.id,
             grant_reason="Assigned to review this image.",
         )
+        event_time = datetime.now(timezone.utc)
         db.add_all([
             image_record,
             scope,
@@ -3057,6 +3058,7 @@ def test_prediction_review_events_require_current_assignment_scope_and_consent(
                 actor_id=administrator.id,
                 assigned_reviewer_id=reviewer.id,
                 reason="Administrator assigned the image for review.",
+                created_at=event_time,
             ),
             SkinImageReviewEvent(
                 prediction_id=prediction.id,
@@ -3065,6 +3067,7 @@ def test_prediction_review_events_require_current_assignment_scope_and_consent(
                 actor_id=reviewer.id,
                 assigned_reviewer_id=reviewer.id,
                 reason="Assigned reviewer accessed the private image.",
+                created_at=event_time + timedelta(seconds=1),
             ),
         ])
         db.commit()
