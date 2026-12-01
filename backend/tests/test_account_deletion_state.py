@@ -420,3 +420,48 @@ def test_account_deletion_storage_failure_cannot_release_reclaimed_job_or_image_
     finally:
         db.close()
         Base.metadata.drop_all(bind=engine)
+
+
+
+def test_unexpected_error_release_cannot_clear_a_reclaimed_account_deletion_claim(monkeypatch):
+    """The exception path must conditionally release only its own fencing token."""
+    from app.workers import account_deletion
+
+    Base.metadata.create_all(bind=engine)
+    db = Session()
+    try:
+        user = User(
+            email="unexpected-error-claim-fence@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+            is_active=False,
+        )
+        request = AccountDeletionRequest(user_id=user.id, status="pending")
+        db.add_all([user, request])
+        db.commit()
+        request_id = request.id
+        newer_claim = uuid4()
+
+        def fail_after_takeover(worker_db, claimed_id, storage, *, claim_token=None):
+            current = worker_db.get(AccountDeletionRequest, claimed_id)
+            assert current is not None
+            current.claim_token = newer_claim
+            current.last_attempt_at = datetime.now(timezone.utc)
+            worker_db.commit()
+            raise RuntimeError("simulated unexpected worker failure")
+
+        monkeypatch.setattr(account_deletion, "SessionLocal", Session)
+        monkeypatch.setattr(account_deletion, "build_skin_image_storage", lambda: NoopStorage())
+        monkeypatch.setattr(account_deletion, "process_deletion_request", fail_after_takeover)
+
+        summary = account_deletion.run_deletion_batch(limit=1)
+        assert summary["failed"] == 1
+
+        db.expire_all()
+        retained = db.get(AccountDeletionRequest, request_id)
+        assert retained is not None
+        assert retained.status == "processing"
+        assert retained.claim_token == newer_claim
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
