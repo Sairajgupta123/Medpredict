@@ -2501,7 +2501,14 @@ def test_skin_image_intake_marks_unknown_after_ambiguous_database_confirmation(
     original_dependency = app.dependency_overrides[get_db]
 
     def commit_with_ambiguous_second_result(session):
-        if session.info.get("simulate_ambiguous_image_confirmation"):
+        # The upload rate limiter commits its own counter before any image row
+        # exists. Count only commits that actually touch SkinImageAnalysis so
+        # this fault injection continues to target the storage-confirmation write.
+        image_write = any(
+            isinstance(item, SkinImageAnalysis)
+            for item in (*session.new, *session.dirty)
+        )
+        if session.info.get("simulate_ambiguous_image_confirmation") and image_write:
             count = session.info.get("image_confirmation_commit_count", 0) + 1
             session.info["image_confirmation_commit_count"] = count
             if count == 2:
