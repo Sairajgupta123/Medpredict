@@ -124,6 +124,7 @@ export default async function SkinImageHistoryPage({ searchParams }: PageProps) 
   let historyTotal = 0;
   let items: HistoryItem[] = [];
   const reviewStatuses: Record<string, OwnerReviewStatus> = {};
+  let statusLookupFailures = 0;
   let loadError = "";
   if (token) {
     try {
@@ -212,10 +213,15 @@ export default async function SkinImageHistoryPage({ searchParams }: PageProps) 
                     && statusPayload.clinical_interpretation_performed === false
                     && statusPayload.disease_prediction_performed === false) {
                     reviewStatuses[item.id] = statusPayload as unknown as OwnerReviewStatus;
+                  } else {
+                    statusLookupFailures += 1;
                   }
+                } else {
+                  statusLookupFailures += 1;
                 }
               } catch {
                 // Keep the history record visible if the separate status request fails.
+                statusLookupFailures += 1;
               }
             }
           };
@@ -257,6 +263,7 @@ export default async function SkinImageHistoryPage({ searchParams }: PageProps) 
         {params.error === "delete-not-found" && <div className="review-alert" role="status">This history item was not found in your account.</div>}
         {params.error === "delete-failed" && <div className="review-alert" role="alert">Deletion could not be confirmed. The item may still be retained; contact support or retry.</div>}
         {loadError && <div className="review-alert" role="alert">{loadError}</div>}
+        {!loadError && statusLookupFailures > 0 && <div className="review-alert" role="status">Review status could not be loaded for {statusLookupFailures} {statusLookupFailures === 1 ? "submission" : "submissions"}. Your history records are still available. Refresh this page to retry status checks.</div>}
         <div className="review-section-heading">
           <div><span className="eyebrow">YOUR RECORDS</span><h2>Skin image submissions</h2></div>
           <Link className="review-page-link" href="/skin-image">Upload another image →</Link>
