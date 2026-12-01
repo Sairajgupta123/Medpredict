@@ -1,6 +1,7 @@
 """State-reconciliation tests for the account deletion worker."""
 
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 from sqlalchemy import create_engine, select
 import pytest
@@ -12,7 +13,7 @@ from app.db.base import Base
 from app.models.account_deletion import AccountDeletionRequest
 from app.models.prediction import Prediction, SkinImageAnalysis
 from app.models.user import User
-from app.workers.account_deletion import process_deletion_request
+from app.workers.account_deletion import DeletionClaimLost, process_deletion_request
 
 engine = create_engine(
     "sqlite+pysqlite:///:memory:",
@@ -338,6 +339,84 @@ def test_account_deletion_does_not_finalize_after_retention_takes_image_lease():
         assert retained_image.storage_status == "deletion_pending"
         assert retained_image.deletion_requested_at.replace(tzinfo=timezone.utc) == retention_lease
         assert storage.deleted == ["private/retention-takes-lease.jpg"]
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+
+
+def test_account_deletion_storage_failure_cannot_release_reclaimed_job_or_image_lease():
+    """A stale erasure worker must preserve newer request and image lease owners."""
+    Base.metadata.create_all(bind=engine)
+    db = Session()
+    try:
+        user = User(
+            email="erasure-failure-lease-fence@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+            is_active=False,
+        )
+        db.add(user)
+        db.flush()
+        prediction = Prediction(
+            user_id=user.id,
+            modality="skin_image",
+            status="review_required",
+        )
+        old_claim = uuid4()
+        request = AccountDeletionRequest(
+            user_id=user.id,
+            status="processing",
+            claim_token=old_claim,
+            last_attempt_at=datetime.now(timezone.utc),
+        )
+        db.add_all([prediction, request])
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="private/erasure-failure-lease-fence.jpg",
+            content_type="image/jpeg",
+            image_sha256="d" * 64,
+            storage_status="stored",
+        )
+        db.add(image)
+        db.commit()
+
+        request_id = request.id
+        image_id = image.id
+        newer_claim = uuid4()
+        newer_image_lease = datetime.now(timezone.utc) + timedelta(seconds=10)
+
+        class TakeoverThenFailStorage(NoopStorage):
+            def delete_private(self, object_key):
+                self.deleted.append(object_key)
+                current_request = db.get(AccountDeletionRequest, request_id)
+                current_image = db.get(SkinImageAnalysis, image_id)
+                assert current_request is not None
+                assert current_image is not None
+                current_request.claim_token = newer_claim
+                current_request.last_attempt_at = datetime.now(timezone.utc)
+                current_image.storage_status = "deletion_pending"
+                current_image.deletion_requested_at = newer_image_lease
+                db.commit()
+                raise RuntimeError("simulated stale worker delete failure")
+
+        with pytest.raises(DeletionClaimLost):
+            process_deletion_request(
+                db,
+                request_id,
+                TakeoverThenFailStorage(),
+                claim_token=old_claim,
+            )
+
+        db.expire_all()
+        retained_request = db.get(AccountDeletionRequest, request_id)
+        retained_image = db.get(SkinImageAnalysis, image_id)
+        assert retained_request is not None
+        assert retained_request.status == "processing"
+        assert retained_request.claim_token == newer_claim
+        assert retained_image is not None
+        assert retained_image.storage_status == "deletion_pending"
+        assert retained_image.deletion_requested_at.replace(tzinfo=timezone.utc) == newer_image_lease
     finally:
         db.close()
         Base.metadata.drop_all(bind=engine)
