@@ -156,6 +156,7 @@ export function SymptomChecker() {
       });
       const parsed = await readBoundedJsonResponse(response, 128 * 1024);
       const body = (parsed && typeof parsed === "object" ? parsed : {}) as CatalogMatchResult & { detail?: string };
+      if (matchRevision !== matchRevisionRef.current) return;
       if (!response.ok) {
         setMatchError(typeof body.detail === "string" && body.detail.trim() ? body.detail.slice(0, 240) : "The approved catalog could not be compared.");
         return;
@@ -210,6 +211,7 @@ export function SymptomChecker() {
       });
       const parsed = await readBoundedJsonResponse(response, 64 * 1024);
       const body = (parsed && typeof parsed === "object" ? parsed : {}) as NormalizeResult & { detail?: string };
+      if (inputRevision !== inputRevisionRef.current) return;
       if (!response.ok) {
         setError(typeof body.detail === "string" && body.detail.trim() ? body.detail.slice(0, 240) : "We could not process this information. Please try again.");
         return;
