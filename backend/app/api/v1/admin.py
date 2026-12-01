@@ -342,7 +342,24 @@ def deactivate_reviewer_account(
         .where(User.id == reviewer_id)
         .with_for_update()
     )
-    if reviewer is None or reviewer.role != "reviewer":
+    if reviewer is None:
+        raise HTTPException(status_code=404, detail="Reviewer account not found.")
+    if reviewer.role != "reviewer":
+        # A completed deactivation changes the account role to patient. Detect
+        # that audited transition so retries remain a clear conflict rather
+        # than looking like an unknown reviewer, without treating ordinary
+        # patient accounts as previously deactivated reviewers.
+        prior_deactivation = db.scalar(
+            select(RoleProvisioningEvent.id)
+            .where(
+                RoleProvisioningEvent.target_user_id == reviewer.id,
+                RoleProvisioningEvent.previous_role == "reviewer",
+                RoleProvisioningEvent.new_role == "patient",
+            )
+            .limit(1)
+        )
+        if prior_deactivation is not None:
+            raise HTTPException(status_code=409, detail="Reviewer account is already inactive.")
         raise HTTPException(status_code=404, detail="Reviewer account not found.")
     if not reviewer.is_active:
         raise HTTPException(status_code=409, detail="Reviewer account is already inactive.")
