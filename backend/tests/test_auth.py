@@ -1228,6 +1228,13 @@ def test_patient_account_deletion_request_revokes_session_and_queues_work(client
     assert response.status_code == 202
     assert response.json()["status"] == "pending"
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    # Deactivation must also prevent a fresh session from being issued while
+    # asynchronous erasure is waiting for its worker.
+    login_after_request = client.post(
+        "/api/v1/auth/login",
+        json={"email": "delete-patient@example.com", "password": "StrongPass123!"},
+    )
+    assert login_after_request.status_code == 401
     db = TestingSessionLocal()
     try:
         user = db.scalar(select(User).where(User.email == "delete-patient@example.com"))
