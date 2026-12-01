@@ -3110,6 +3110,7 @@ def test_prediction_review_events_require_current_assignment_scope_and_consent(
             revoked_at=None,
         ).one()
         active_scope.revoked_at = datetime.now(timezone.utc)
+        active_scope.revoked_by = administrator.id
         active_scope.revoke_reason = "Test scope withdrawal."
         db.commit()
     finally:
