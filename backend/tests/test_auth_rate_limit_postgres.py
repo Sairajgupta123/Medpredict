@@ -9,7 +9,6 @@ import hashlib
 import hmac
 from uuid import uuid4
 
-import pytest
 from fastapi import HTTPException
 from sqlalchemy import delete
 
