@@ -2693,3 +2693,94 @@ def test_reviewer_image_retrieval_blocks_deletion_pending_before_storage(
 
     assert response.status_code == 404
     assert "not found" in response.json()["detail"].lower()
+
+
+
+def test_admin_image_retrieval_cannot_bypass_withdrawn_review_consent(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Administrator scope bypass must not override the owner's consent choice."""
+    from app.api.v1 import skin_images
+
+    def unexpected_storage():
+        raise AssertionError("storage must not be accessed after consent withdrawal")
+
+    monkeypatch.setattr(skin_images, "build_skin_image_storage", unexpected_storage)
+
+    db = TestingSessionLocal()
+    try:
+        owner = User(
+            email=f"skin-admin-consent-owner-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        reviewer = User(
+            email=f"skin-admin-consent-reviewer-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="reviewer",
+            is_active=True,
+            email_verified=True,
+        )
+        administrator = User(
+            email=f"skin-admin-consent-admin-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="admin",
+        )
+        db.add_all([owner, reviewer, administrator])
+        db.flush()
+        prediction = Prediction(
+            user_id=owner.id,
+            modality="skin_image",
+            status="pending",
+        )
+        db.add(prediction)
+        db.flush()
+        captured_at = datetime.now(timezone.utc)
+        db.add_all([
+            SkinImageAnalysis(
+                prediction_id=prediction.id,
+                object_key="private/admin-consent-withdrawn-test",
+                content_type="image/png",
+                image_sha256="4" * 64,
+                storage_status="stored",
+                review_status="assigned",
+                assigned_reviewer_id=reviewer.id,
+                assigned_by=administrator.id,
+                assigned_at=captured_at,
+            ),
+            PredictionConsentEvent(
+                prediction_id=prediction.id,
+                purpose="skin_image_processing",
+                action="granted",
+                policy_version="v1",
+                captured_at=captured_at,
+            ),
+            PredictionConsentEvent(
+                prediction_id=prediction.id,
+                purpose="skin_image_review",
+                action="granted",
+                policy_version="v1",
+                captured_at=captured_at,
+            ),
+            PredictionConsentEvent(
+                prediction_id=prediction.id,
+                purpose="skin_image_review",
+                action="revoked",
+                policy_version="v1",
+                captured_at=captured_at + timedelta(seconds=1),
+            ),
+        ])
+        db.commit()
+        prediction_id = str(prediction.id)
+        administrator_token = create_access_token(administrator.id)
+    finally:
+        db.close()
+
+    response = client.get(
+        f"/api/v1/skin-images/review/{prediction_id}/image",
+        headers={"Authorization": f"Bearer {administrator_token}"},
+    )
+
+    assert response.status_code == 403
+    assert "consent" in response.json()["detail"].lower()
