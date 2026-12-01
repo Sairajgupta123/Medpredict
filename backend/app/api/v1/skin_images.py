@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel
-from sqlalchemy import or_, select
+from sqlalchemy import String, or_, select
 
 from app.api.dependencies import Administrator, CurrentUser, DbSession
 from app.core.config import get_settings
@@ -588,10 +588,44 @@ def list_skin_image_review_queue(
     user: CurrentUser,
     db: DbSession,
 ) -> list[dict]:
-    """List assigned images for reviewers and pending/assigned items for admins."""
+    """List assigned images after filtering consent and reviewer scope in SQL.
+
+    Keep this read-only endpoint free of row locks. The action endpoints re-check
+    consent and assignment under targeted locks before exposing bytes or writing
+    a review. Correlated latest-consent lookups and an exact-scope EXISTS clause
+    avoid issuing multiple database queries for every queued image.
+    """
     if user.role not in {"reviewer", "admin"}:
         raise HTTPException(status_code=403, detail="Image reviewer permission required.")
     user = _lock_active_reviewer_account(db, user)
+
+    latest_processing_consent = (
+        select(PredictionConsentEvent.action)
+        .where(
+            PredictionConsentEvent.prediction_id == Prediction.id,
+            PredictionConsentEvent.purpose == "skin_image_processing",
+        )
+        .order_by(
+            PredictionConsentEvent.captured_at.desc(),
+            PredictionConsentEvent.id.desc(),
+        )
+        .limit(1)
+        .scalar_subquery()
+    )
+    latest_review_consent = (
+        select(PredictionConsentEvent.action)
+        .where(
+            PredictionConsentEvent.prediction_id == Prediction.id,
+            PredictionConsentEvent.purpose == "skin_image_review",
+        )
+        .order_by(
+            PredictionConsentEvent.captured_at.desc(),
+            PredictionConsentEvent.id.desc(),
+        )
+        .limit(1)
+        .scalar_subquery()
+    )
+
     statement = (
         select(SkinImageAnalysis, Prediction)
         .join(Prediction, Prediction.id == SkinImageAnalysis.prediction_id)
@@ -600,36 +634,39 @@ def list_skin_image_review_queue(
             SkinImageAnalysis.review_status.in_(
                 ["pending", "assigned"] if user.role == "admin" else ["assigned"]
             ),
+            latest_processing_consent == "granted",
+            latest_review_consent == "granted",
         )
         .order_by(SkinImageAnalysis.assigned_at.asc(), SkinImageAnalysis.id.asc())
-        # This is a read-only listing. Do not lock every queued image here:
-        # image retrieval and review actions re-check consent and assignment
-        # under their own targeted row locks.
     )
     if user.role != "admin":
-        statement = statement.where(SkinImageAnalysis.assigned_reviewer_id == user.id)
+        exact_scope = (
+            select(CatalogReviewerScope.id)
+            .where(
+                CatalogReviewerScope.reviewer_id == user.id,
+                CatalogReviewerScope.scope_type == "skin_image",
+                CatalogReviewerScope.scope_key == Prediction.id.cast(String),
+                CatalogReviewerScope.revoked_at.is_(None),
+            )
+            .exists()
+        )
+        statement = statement.where(
+            SkinImageAnalysis.assigned_reviewer_id == user.id,
+            exact_scope,
+        )
+
     rows = db.execute(statement).all()
-    results = []
-    for image_record, prediction in rows:
-        if not has_active_skin_image_consent(
-            db, prediction.id, purpose="skin_image_processing"
-        ) or not has_active_skin_image_consent(
-            db, prediction.id, purpose="skin_image_review"
-        ):
-            continue
-        if user.role != "admin" and not _has_active_skin_image_review_scope(
-            db, user, prediction.id
-        ):
-            continue
-        results.append({
+    return [
+        {
             "prediction_id": str(prediction.id),
             "review_status": image_record.review_status,
             "quality_status": image_record.quality_status,
             "created_at": image_record.created_at,
             "assigned_at": image_record.assigned_at,
             "image_endpoint": f"/api/v1/skin-images/review/{prediction.id}/image",
-        })
-    return results
+        }
+        for image_record, prediction in rows
+    ]
 
 
 @router.post("/review/{prediction_id}/assign")
