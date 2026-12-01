@@ -132,7 +132,7 @@ def verify_unresolved_skin_image_storage(
         image_record.storage_status = "stored"
         event_type = "verified_present"
         resulting_status = "stored"
-        evidence_type = "s3_head_sha256_content_type_size"
+        evidence_type = "s3_head_sha256_content_type_size_encryption"
         message = "Private image object verified and marked stored."
     else:
         event_type = "verified_absent"
