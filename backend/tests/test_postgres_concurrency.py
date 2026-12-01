@@ -94,3 +94,79 @@ def test_concurrent_postgres_workers_cannot_claim_the_same_deletion_request():
             )
             cleanup.execute(delete(User).where(User.id == user_id))
             cleanup.commit()
+
+
+
+def test_postgres_retention_skip_locked_does_not_wait_for_claimed_image():
+    """A second retention worker skips an image row locked by the first worker."""
+    from app.models.prediction import Prediction, SkinImageAnalysis
+
+    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    user_id = uuid4()
+    prediction_id = uuid4()
+    image_id = uuid4()
+    email = f"pg-retention-lock-{user_id.hex}@example.test"
+
+    with session_factory() as setup:
+        setup.add(
+            User(
+                id=user_id,
+                email=email,
+                password_hash="test-only-password-hash",
+                role="patient",
+                is_active=False,
+            )
+        )
+        setup.flush()
+        setup.add(
+            Prediction(
+                id=prediction_id,
+                user_id=user_id,
+                modality="skin_image",
+                status="review_required",
+            )
+        )
+        setup.flush()
+        setup.add(
+            SkinImageAnalysis(
+                id=image_id,
+                prediction_id=prediction_id,
+                object_key=f"private/pg-retention-{image_id.hex}.jpg",
+                content_type="image/jpeg",
+                image_sha256="a" * 64,
+                storage_status="stored",
+                retention_expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+            )
+        )
+        setup.commit()
+
+    first = session_factory()
+    second = session_factory()
+    try:
+        locked = first.scalar(
+            select(SkinImageAnalysis)
+            .where(SkinImageAnalysis.id == image_id)
+            .with_for_update(skip_locked=True)
+        )
+        assert locked is not None
+
+        skipped = second.scalar(
+            select(SkinImageAnalysis)
+            .where(SkinImageAnalysis.id == image_id)
+            .with_for_update(skip_locked=True)
+        )
+        assert skipped is None
+    finally:
+        first.rollback()
+        second.rollback()
+        first.close()
+        second.close()
+        with session_factory() as cleanup:
+            cleanup.execute(
+                delete(SkinImageAnalysis).where(SkinImageAnalysis.id == image_id)
+            )
+            cleanup.execute(
+                delete(Prediction).where(Prediction.id == prediction_id)
+            )
+            cleanup.execute(delete(User).where(User.id == user_id))
+            cleanup.commit()
