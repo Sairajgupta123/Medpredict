@@ -13,6 +13,7 @@ from sqlalchemy import or_, select
 
 from app.api.dependencies import Administrator, CurrentUser, DbSession
 from app.core.config import get_settings
+from app.core.auth_rate_limit import enforce_auth_rate_limit
 from app.models.prediction import Prediction, PredictionConsentEvent, SkinImageAnalysis, SkinImageReviewEvent
 from app.models.user import User
 from app.models.reviewer_scope import CatalogReviewerScope, CatalogReviewerScopeEvent
@@ -188,6 +189,16 @@ def intake_skin_image(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="All three consent policy versions are required.",
         )
+
+    # Count before reading or decoding the upload so repeated submissions cannot
+    # consume image-processing or private-storage resources without a bound.
+    enforce_auth_rate_limit(
+        db,
+        "skin_image_intake",
+        str(user.id),
+        limit=5,
+        window_seconds=60 * 60,
+    )
 
     settings = get_settings()
     if settings.skin_image_retention_days is None:
