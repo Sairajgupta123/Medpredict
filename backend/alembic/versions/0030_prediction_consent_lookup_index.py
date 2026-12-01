@@ -1,6 +1,6 @@
 """Index latest consent lookups used by image access and review queues.
 
-Revision ID: 0030_prediction_consent_lookup_index
+Revision ID: 0030_consent_lookup_idx
 Revises: 0029_skin_image_storage_events
 Create Date: 2026-12-01
 """
