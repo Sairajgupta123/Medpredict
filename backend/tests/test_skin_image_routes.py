@@ -2975,3 +2975,140 @@ def test_reviewer_deactivation_revokes_scopes_and_returns_open_assignments(
         json={"reason": "Repeated deactivation request."},
     )
     assert repeated.status_code == 409
+
+
+def test_prediction_review_events_require_current_assignment_scope_and_consent(
+    client: TestClient,
+) -> None:
+    """Per-image audit history is visible only to the currently authorized reviewer."""
+    db = TestingSessionLocal()
+    try:
+        owner = User(
+            email=f"skin-events-owner-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        reviewer = User(
+            email=f"skin-events-reviewer-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="reviewer",
+            is_active=True,
+            email_verified=True,
+        )
+        other_reviewer = User(
+            email=f"skin-events-other-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="reviewer",
+            is_active=True,
+            email_verified=True,
+        )
+        administrator = User(
+            email=f"skin-events-admin-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="admin",
+        )
+        db.add_all([owner, reviewer, other_reviewer, administrator])
+        db.flush()
+
+        prediction = Prediction(
+            user_id=owner.id,
+            modality="skin_image",
+            status="review_required",
+        )
+        db.add(prediction)
+        db.flush()
+        image_record = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key=f"private/{uuid4()}",
+            content_type="image/png",
+            image_sha256="a" * 64,
+            storage_status="stored",
+            review_status="assigned",
+            assigned_reviewer_id=reviewer.id,
+            assigned_by=administrator.id,
+            assigned_at=datetime.now(timezone.utc),
+        )
+        scope = CatalogReviewerScope(
+            reviewer_id=reviewer.id,
+            scope_type="skin_image",
+            scope_key=str(prediction.id),
+            granted_by=administrator.id,
+            grant_reason="Assigned to review this image.",
+        )
+        db.add_all([
+            image_record,
+            scope,
+            PredictionConsentEvent(
+                prediction_id=prediction.id,
+                purpose="skin_image_processing",
+                action="granted",
+                policy_version="processing-v1",
+            ),
+            PredictionConsentEvent(
+                prediction_id=prediction.id,
+                purpose="skin_image_review",
+                action="granted",
+                policy_version="review-v1",
+            ),
+            SkinImageReviewEvent(
+                prediction_id=prediction.id,
+                image_analysis_id=image_record.id,
+                event_type="assigned",
+                actor_id=administrator.id,
+                assigned_reviewer_id=reviewer.id,
+                reason="Administrator assigned the image for review.",
+            ),
+            SkinImageReviewEvent(
+                prediction_id=prediction.id,
+                image_analysis_id=image_record.id,
+                event_type="image_accessed",
+                actor_id=reviewer.id,
+                assigned_reviewer_id=reviewer.id,
+                reason="Assigned reviewer accessed the private image.",
+            ),
+        ])
+        db.commit()
+        prediction_id = str(prediction.id)
+        reviewer_token = create_access_token(reviewer.id)
+        other_token = create_access_token(other_reviewer.id)
+        admin_token = create_access_token(administrator.id)
+    finally:
+        db.close()
+
+    endpoint = f"/api/v1/skin-images/review/{prediction_id}/events"
+    reviewer_headers = {"Authorization": f"Bearer {reviewer_token}"}
+    other_headers = {"Authorization": f"Bearer {other_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    visible = client.get(endpoint, headers=reviewer_headers)
+    unrelated = client.get(endpoint, headers=other_headers)
+    admin_visible = client.get(endpoint, headers=admin_headers)
+
+    assert visible.status_code == 200
+    assert [event["event_type"] for event in visible.json()] == [
+        "assigned",
+        "image_accessed",
+    ]
+    assert visible.json()[0]["actor_id"] == str(administrator.id)
+    assert visible.json()[1]["actor_id"] == str(reviewer.id)
+    assert unrelated.status_code == 404
+    assert admin_visible.status_code == 200
+    assert len(admin_visible.json()) == 2
+
+    # Revoking the exact scope immediately removes reviewer access to audit history.
+    db = TestingSessionLocal()
+    try:
+        active_scope = db.query(CatalogReviewerScope).filter_by(
+            reviewer_id=reviewer.id,
+            scope_type="skin_image",
+            scope_key=prediction_id,
+            revoked_at=None,
+        ).one()
+        active_scope.revoked_at = datetime.now(timezone.utc)
+        active_scope.revoke_reason = "Test scope withdrawal."
+        db.commit()
+    finally:
+        db.close()
+
+    revoked = client.get(endpoint, headers=reviewer_headers)
+    assert revoked.status_code == 403
