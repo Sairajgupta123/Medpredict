@@ -2023,7 +2023,11 @@ def test_admin_reconciliation_only_marks_upload_stored_on_positive_integrity_mat
         assert event.resulting_status == expected_status
         assert event.operator_identity
         assert event.reason == "Operator checked upload storage state."
-        assert event.evidence_type
+        assert event.evidence_type == (
+            "s3_head_sha256_content_type_size_encryption"
+            if verified_present
+            else "s3_head_not_found_observation"
+        )
     finally:
         db.close()
 
