@@ -145,6 +145,7 @@ Current per-identifier limits:
 - Login: 10 attempts per normalized email address per 15-minute window.
 - Registration: 5 attempts per normalized email address per hour.
 - Password-reset request: 3 attempts per normalized email address per hour.
+- Email-verification request: 3 attempts per normalized email address per hour.
 
 Excess requests receive HTTP 429 with a `Retry-After` header containing the remaining window duration. These limits are shared across
 application workers because they are stored in the database, not process memory. They are
