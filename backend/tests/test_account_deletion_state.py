@@ -467,3 +467,68 @@ def test_unexpected_error_release_cannot_clear_a_reclaimed_account_deletion_clai
     finally:
         db.close()
         Base.metadata.drop_all(bind=engine)
+
+
+def test_account_deletion_rechecks_role_before_final_erasure_after_storage_io():
+    """A role promotion during storage I/O must stop patient-account tombstoning."""
+    Base.metadata.create_all(bind=engine)
+    db = Session()
+    try:
+        user = User(
+            email="role-change-during-erasure@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+            is_active=False,
+        )
+        db.add(user)
+        db.flush()
+        prediction = Prediction(
+            user_id=user.id,
+            modality="skin_image",
+            status="review_required",
+        )
+        request = AccountDeletionRequest(user_id=user.id, status="processing")
+        db.add_all([prediction, request])
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="private/role-change-during-erasure.jpg",
+            content_type="image/jpeg",
+            image_sha256="a" * 64,
+            storage_status="stored",
+        )
+        db.add(image)
+        db.commit()
+
+        request_id = request.id
+        prediction_id = prediction.id
+        image_id = image.id
+
+        class PromoteDuringStorage(NoopStorage):
+            def delete_private(self, object_key):
+                super().delete_private(object_key)
+                current_user = db.get(User, user.id)
+                assert current_user is not None
+                current_user.role = "admin"
+                db.commit()
+
+        assert process_deletion_request(
+            db, request_id, PromoteDuringStorage()
+        ) is False
+
+        db.expire_all()
+        retained_request = db.get(AccountDeletionRequest, request_id)
+        retained_user = db.get(User, user.id)
+        retained_prediction = db.get(Prediction, prediction_id)
+        deleted_image = db.get(SkinImageAnalysis, image_id)
+        assert retained_request is not None
+        assert retained_request.status == "failed"
+        assert retained_request.claim_token is None
+        assert retained_request.last_error_code == "account_state_requires_manual_review"
+        assert retained_user is not None and retained_user.role == "admin"
+        assert retained_user.is_active is False
+        assert retained_prediction is not None
+        assert deleted_image is not None and deleted_image.storage_status == "deleted"
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
