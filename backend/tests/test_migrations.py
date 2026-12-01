@@ -46,6 +46,7 @@ def test_migration_files_exist() -> None:
         "0027_account_deletion_claim_token.py",
         "0028_email_verification_used_at.py",
         "0029_skin_image_storage_events.py",
+        "0030_prediction_consent_lookup_index.py",
     ):
         assert (versions / name).is_file()
 
@@ -57,8 +58,8 @@ def test_migration_history_has_one_head_and_expected_parent_chain() -> None:
 
     heads = script.get_revisions("heads")
     assert len(heads) == 1
-    assert heads[0].revision == "0029_skin_image_storage_events"
-    assert heads[0].down_revision == "0028_email_verification_used_at"
+    assert heads[0].revision == "0030_consent_lookup_idx"
+    assert heads[0].down_revision == "0029_skin_image_storage_events"
 
     merge_head = script.get_revision("0015_merge_ref_reset_heads")
     assert merge_head is not None
@@ -126,6 +127,7 @@ def test_migration_sources_cover_registered_orm_tables() -> None:
         "0027_deletion_claim_token",
         "0028_email_verification_used_at",
         "0029_skin_image_storage_events",
+        "0030_consent_lookup_idx",
     ):
         assert f'revision: str = "{revision}"' in migration_text
     for table_name in Base.metadata.tables:
