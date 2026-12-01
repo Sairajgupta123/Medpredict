@@ -118,6 +118,7 @@ export function SkinImageIntake() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setError("");
     setResult(null);
     setRevocationMessage("");
@@ -272,7 +273,7 @@ export function SkinImageIntake() {
             </button>
           </div>
           {revocationMessage && <p className="skin-intake-success" role="status">{revocationMessage}</p>}
-          <button className="button button-primary" type="button" onClick={() => { setResult(null); setError(""); setRevocationMessage(""); }}>
+          <button className="button button-primary" type="button" onClick={() => { setResult(null); setError(""); setRevocationMessage(""); }} disabled={revoking}>
             Upload another image <span aria-hidden="true">→</span>
           </button>
         </section>
@@ -281,7 +282,7 @@ export function SkinImageIntake() {
           <section className="skin-intake-upload">
             <label htmlFor="skin-image-file">Choose a skin image</label>
             <p>Accepted formats: JPEG, PNG or WebP. Maximum file size: 8 MiB. Avoid including your face, identity documents or other identifying details.</p>
-            <input id="skin-image-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange} />
+            <input id="skin-image-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange} disabled={submitting} />
             {image && <div className="skin-intake-file-meta"><strong>{image.name}</strong><span>{(image.size / (1024 * 1024)).toFixed(2)} MiB</span></div>}
             {previewUrl && <div className="skin-intake-preview"><img src={previewUrl} alt="Preview of the selected skin image" /><small>Local preview only. The image is sent only after you submit the form.</small></div>}
           </section>
@@ -290,15 +291,15 @@ export function SkinImageIntake() {
             <legend>Review each consent separately</legend>
             <p className="skin-intake-consent-intro">All three choices are required for this particular upload. You can choose not to upload.</p>
             <label className="skin-intake-consent-item">
-              <input type="checkbox" checked={processingConsent} onChange={(event) => setProcessingConsent(event.target.checked)} />
+              <input type="checkbox" checked={processingConsent} onChange={(event) => setProcessingConsent(event.target.checked)} disabled={submitting} />
               <span><strong>1. Image processing</strong><small>I agree that MediPredict may receive, validate, sanitize and privately store this image for the requested image workflow.</small></span>
             </label>
             <label className="skin-intake-consent-item">
-              <input type="checkbox" checked={historyConsent} onChange={(event) => setHistoryConsent(event.target.checked)} />
+              <input type="checkbox" checked={historyConsent} onChange={(event) => setHistoryConsent(event.target.checked)} disabled={submitting} />
               <span><strong>2. Image history and retention</strong><small>{modelStatus?.image_intake_configured && modelStatus.image_retention_days ? `I agree that this image may be retained privately for up to ${modelStatus.image_retention_days} days after upload. Minimal audit metadata may remain after image bytes are deleted.` : "Image upload remains disabled until private storage and an explicit retention period are configured."}</small></span>
             </label>
             <label className="skin-intake-consent-item">
-              <input type="checkbox" checked={reviewConsent} onChange={(event) => setReviewConsent(event.target.checked)} />
+              <input type="checkbox" checked={reviewConsent} onChange={(event) => setReviewConsent(event.target.checked)} disabled={submitting} />
               <span><strong>3. Human capture-quality review</strong><small>I agree that an explicitly assigned, authorized reviewer may view this image only to assess technical capture quality, such as framing, lighting and visibility. This is not clinical diagnosis.</small></span>
             </label>
           </fieldset>
