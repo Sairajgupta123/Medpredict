@@ -9,7 +9,7 @@ from typing import Sequence, Union
 from alembic import op
 
 
-revision: str = "0030_prediction_consent_lookup_index"
+revision: str = "0030_consent_lookup_idx"
 down_revision: Union[str, None] = "0029_skin_image_storage_events"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
