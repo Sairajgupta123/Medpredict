@@ -436,8 +436,10 @@ def test_unexpected_error_release_cannot_clear_a_reclaimed_account_deletion_clai
             role="patient",
             is_active=False,
         )
+        db.add(user)
+        db.flush()
         request = AccountDeletionRequest(user_id=user.id, status="pending")
-        db.add_all([user, request])
+        db.add(request)
         db.commit()
         request_id = request.id
         newer_claim = uuid4()
