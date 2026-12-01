@@ -2606,3 +2606,90 @@ def test_owner_image_retrieval_blocks_deletion_pending_even_with_active_consent(
 
     assert response.status_code == 404
     assert "not available" in response.json()["detail"].lower()
+
+
+def test_reviewer_image_retrieval_blocks_deletion_pending_before_storage(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An assigned reviewer cannot fetch bytes once deletion has been claimed."""
+    from app.api.v1 import skin_images
+
+    def unexpected_storage():
+        raise AssertionError("review storage must not be accessed during deletion")
+
+    monkeypatch.setattr(skin_images, "build_skin_image_storage", unexpected_storage)
+
+    db = TestingSessionLocal()
+    try:
+        owner = User(
+            email=f"skin-review-delete-owner-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        reviewer = User(
+            email=f"skin-review-delete-reviewer-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="reviewer",
+            is_active=True,
+            email_verified=True,
+        )
+        db.add_all([owner, reviewer])
+        db.flush()
+        prediction = Prediction(
+            user_id=owner.id,
+            modality="skin_image",
+            status="pending",
+        )
+        db.add(prediction)
+        db.flush()
+        now = datetime.now(timezone.utc)
+        image_record = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="private/reviewer-deletion-pending-test",
+            content_type="image/png",
+            image_sha256="3" * 64,
+            storage_status="deletion_pending",
+            deletion_requested_at=now,
+            review_status="assigned",
+            assigned_reviewer_id=reviewer.id,
+            assigned_by=owner.id,
+            assigned_at=now,
+        )
+        db.add_all([
+            image_record,
+            PredictionConsentEvent(
+                prediction_id=prediction.id,
+                purpose="skin_image_processing",
+                action="granted",
+                policy_version="v1",
+                captured_at=now,
+            ),
+            PredictionConsentEvent(
+                prediction_id=prediction.id,
+                purpose="skin_image_review",
+                action="granted",
+                policy_version="v1",
+                captured_at=now,
+            ),
+            CatalogReviewerScope(
+                reviewer_id=reviewer.id,
+                scope_type="skin_image",
+                scope_key=str(prediction.id),
+                granted_by=owner.id,
+                grant_reason="Owner authorized this exact review.",
+            ),
+        ])
+        db.commit()
+        prediction_id = str(prediction.id)
+        reviewer_token = create_access_token(reviewer.id)
+    finally:
+        db.close()
+
+    response = client.get(
+        f"/api/v1/skin-images/review/{prediction_id}/image",
+        headers={"Authorization": f"Bearer {reviewer_token}"},
+    )
+
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"].lower()
