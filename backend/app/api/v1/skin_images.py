@@ -782,6 +782,9 @@ def submit_skin_image_review(
     )
     if prediction is None or prediction.modality not in {"skin_image", "combined"}:
         raise HTTPException(status_code=404, detail="Skin image review item not found.")
+    # Use the same parent-prediction -> reviewer-account -> image lock order
+    # as assignment to avoid a reviewer/image lock inversion under concurrency.
+    user = _lock_active_reviewer_account(db, user)
     image_record = db.scalar(
         select(SkinImageAnalysis).where(SkinImageAnalysis.prediction_id == prediction.id).with_for_update()
     )
@@ -838,7 +841,6 @@ def retrieve_assigned_review_image(
 
     if user.role not in {"reviewer", "admin"}:
         raise HTTPException(status_code=403, detail="Image reviewer permission required.")
-    user = _lock_active_reviewer_account(db, user)
     try:
         parsed_id = UUID(prediction_id)
     except ValueError as exc:
@@ -852,6 +854,8 @@ def retrieve_assigned_review_image(
     )
     if prediction is None or prediction.modality not in {"skin_image", "combined"}:
         raise HTTPException(status_code=404, detail="Review image not found.")
+    # Match assignment's parent-prediction -> reviewer-account -> image lock order.
+    user = _lock_active_reviewer_account(db, user)
     # Hold the same image-row lock used by assignment and consent revocation
     # until the access audit event commits. This prevents bytes being served
     # after a concurrent consent withdrawal has committed.
