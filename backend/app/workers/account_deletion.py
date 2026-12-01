@@ -31,6 +31,28 @@ def _release_for_retry(request: AccountDeletionRequest, error_code: str) -> None
     request.last_error_code = error_code
 
 
+def _release_claim_for_retry(
+    db, request_id: UUID, claim_token: UUID, error_code: str
+) -> bool:
+    """Atomically release a failed job only while this worker still owns it."""
+    released_id = db.scalar(
+        update(AccountDeletionRequest)
+        .where(
+            AccountDeletionRequest.id == request_id,
+            AccountDeletionRequest.status == "processing",
+            AccountDeletionRequest.claim_token == claim_token,
+        )
+        .values(
+            status="pending",
+            claim_token=None,
+            last_error_code=error_code,
+        )
+        .returning(AccountDeletionRequest.id)
+    )
+    db.commit()
+    return released_id is not None
+
+
 class DeletionClaimLost(RuntimeError):
     """Raised when another worker has taken ownership of a deletion job."""
 
@@ -313,15 +335,11 @@ def run_deletion_batch(*, limit: int = DELETION_BATCH_LIMIT) -> dict[str, int | 
                 summary["failed"] += 1
             except Exception:
                 db.rollback()
-                row = db.get(AccountDeletionRequest, request_id)
-                if (
-                    row is not None
-                    and row.status == "processing"
-                    and row.claim_token == claimed
-                ):
-                    _release_for_retry(row, "unexpected_processing_error")
-                    row.claim_token = None
-                    db.commit()
+                # Use a single conditional UPDATE: a read-then-write check here
+                # could race a stale-job reclaim and release a newer worker's claim.
+                _release_claim_for_retry(
+                    db, request_id, claimed, "unexpected_processing_error"
+                )
                 summary["failed"] += 1
         return summary
     finally:
