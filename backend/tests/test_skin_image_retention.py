@@ -354,3 +354,43 @@ def test_retention_worker_does_not_finalize_after_account_deletion_takes_lease(
     assert retained.deletion_requested_at.replace(tzinfo=timezone.utc) == newer_lease
     assert actions == ["granted"]
 
+
+def test_retention_delete_failure_after_lease_takeover_preserves_new_owner_claim(
+    db_session: Session,
+) -> None:
+    """A stale retention attempt must not overwrite a newer worker's lease."""
+    prediction, image = _expired_image(db_session)
+    image_id = image.id
+    newer_lease = datetime.now(timezone.utc) + timedelta(seconds=5)
+
+    class TakeoverThenFailStorage(FakeImageStorage):
+        def delete_private(self, object_key: str) -> None:
+            self.deleted.append(object_key)
+            current = db_session.get(SkinImageAnalysis, image_id)
+            assert current is not None
+            current.storage_status = "deletion_pending"
+            current.deletion_requested_at = newer_lease
+            db_session.commit()
+            raise RuntimeError("simulated stale worker storage failure")
+
+    result = purge_expired_skin_image_records(
+        db_session,
+        image_storage=TakeoverThenFailStorage(),
+        as_of=datetime.now(timezone.utc),
+        limit=10,
+    )
+
+    db_session.expire_all()
+    retained = db_session.get(SkinImageAnalysis, image_id)
+    actions = list(db_session.scalars(
+        select(PredictionConsentEvent.action).where(
+            PredictionConsentEvent.prediction_id == prediction.id,
+            PredictionConsentEvent.purpose == "skin_image_history",
+        ).order_by(PredictionConsentEvent.captured_at, PredictionConsentEvent.id)
+    ).all())
+
+    assert result == {"processed": 1, "deleted": 0, "failed": 1}
+    assert retained is not None
+    assert retained.storage_status == "deletion_pending"
+    assert retained.deletion_requested_at.replace(tzinfo=timezone.utc) == newer_lease
+    assert actions == ["granted"]
