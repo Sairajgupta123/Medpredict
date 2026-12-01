@@ -3017,7 +3017,9 @@ def test_prediction_review_events_require_current_assignment_scope_and_consent(
         )
         db.add(prediction)
         db.flush()
+        image_id = uuid4()
         image_record = SkinImageAnalysis(
+            id=image_id,
             prediction_id=prediction.id,
             object_key=f"private/{uuid4()}",
             content_type="image/png",
@@ -3053,7 +3055,7 @@ def test_prediction_review_events_require_current_assignment_scope_and_consent(
             ),
             SkinImageReviewEvent(
                 prediction_id=prediction.id,
-                image_analysis_id=image_record.id,
+                image_analysis_id=image_id,
                 event_type="assigned",
                 actor_id=administrator.id,
                 assigned_reviewer_id=reviewer.id,
@@ -3062,7 +3064,7 @@ def test_prediction_review_events_require_current_assignment_scope_and_consent(
             ),
             SkinImageReviewEvent(
                 prediction_id=prediction.id,
-                image_analysis_id=image_record.id,
+                image_analysis_id=image_id,
                 event_type="image_accessed",
                 actor_id=reviewer.id,
                 assigned_reviewer_id=reviewer.id,
