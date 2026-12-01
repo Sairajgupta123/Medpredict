@@ -602,9 +602,9 @@ def list_skin_image_review_queue(
             ),
         )
         .order_by(SkinImageAnalysis.assigned_at.asc(), SkinImageAnalysis.id.asc())
-        # Keep queue visibility consistent with consent revocation, assignment,
-        # and reviewer deactivation, all of which serialize on the image row.
-        .with_for_update(of=SkinImageAnalysis)
+        # This is a read-only listing. Do not lock every queued image here:
+        # image retrieval and review actions re-check consent and assignment
+        # under their own targeted row locks.
     )
     if user.role != "admin":
         statement = statement.where(SkinImageAnalysis.assigned_reviewer_id == user.id)
