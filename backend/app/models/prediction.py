@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Index,
     Numeric,
     String,
     Text,
@@ -72,6 +73,13 @@ class PredictionConsentEvent(Base):
 
     __tablename__ = "prediction_consent_events"
     __table_args__ = (
+        Index(
+            "ix_prediction_consent_latest",
+            "prediction_id",
+            "purpose",
+            "captured_at",
+            "id",
+        ),
         CheckConstraint(
             "purpose IN ('prediction_history', 'skin_image_processing', 'skin_image_history', 'skin_image_review')",
             name="ck_prediction_consent_purpose",
