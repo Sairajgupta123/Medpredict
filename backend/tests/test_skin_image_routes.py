@@ -2784,3 +2784,59 @@ def test_admin_image_retrieval_cannot_bypass_withdrawn_review_consent(
 
     assert response.status_code == 403
     assert "consent" in response.json()["detail"].lower()
+
+
+
+def test_skin_image_intake_is_rate_limited_before_upload_processing(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A patient can create at most five image intakes per hour."""
+    from types import SimpleNamespace
+
+    import app.api.v1.skin_images as skin_images_module
+    import app.core.auth_rate_limit as auth_rate_limit
+
+    token, _ = _create_active_patient_for_intake()
+    monkeypatch.setattr(
+        skin_images_module,
+        "get_settings",
+        lambda: SimpleNamespace(skin_image_retention_days=30),
+    )
+    monkeypatch.setattr(
+        auth_rate_limit,
+        "get_settings",
+        lambda: SimpleNamespace(app_secret_key="test-rate-limit-secret"),
+    )
+
+    class SuccessfulPrivateStorage:
+        def put_private(self, object_key: str, content: bytes, content_type: str) -> None:
+            return None
+
+    monkeypatch.setattr(
+        skin_images_module,
+        "build_skin_image_storage",
+        lambda: SuccessfulPrivateStorage(),
+    )
+    filename, content, content_type = _valid_skin_image_upload()
+
+    for _ in range(5):
+        response = client.post(
+            "/api/v1/skin-images/intake",
+            headers={"Authorization": f"Bearer {token}"},
+            files={"image": (filename, content, content_type)},
+            data=_skin_image_consent_form(),
+        )
+        assert response.status_code == 201
+
+    limited = client.post(
+        "/api/v1/skin-images/intake",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"image": (filename, content, content_type)},
+        data=_skin_image_consent_form(),
+    )
+
+    assert limited.status_code == 429
+    assert limited.headers.get("Retry-After") is not None
+    assert int(limited.headers["Retry-After"]) <= 3600
+    assert "object_key" not in limited.text
