@@ -263,6 +263,22 @@ def process_deletion_request(db, request_id: UUID, storage, *, claim_token: UUID
     if request is None:
         return False
 
+    # The user-row lock taken at the start was released before external storage
+    # I/O. Re-check the account state under a fresh lock before erasing rows: an
+    # operator may have changed the role while a long-running deletion was in flight.
+    user = db.scalar(
+        select(User)
+        .where(User.id == request.user_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
+    if user is None or user.role != "patient" or user.is_active:
+        request.status = "failed"
+        request.claim_token = None
+        request.last_error_code = "account_state_requires_manual_review"
+        db.commit()
+        return False
+
     # Remove owned health rows only after all external image objects are confirmed gone.
     for prediction in predictions:
         db.delete(prediction)
