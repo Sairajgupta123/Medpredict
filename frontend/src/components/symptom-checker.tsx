@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { readBoundedJsonResponse } from "@/lib/bounded-json";
 
 type Duration = "less_than_24_hours" | "one_to_three_days" | "four_to_seven_days" | "more_than_one_week" | "not_sure";
@@ -82,6 +82,9 @@ export function SymptomChecker() {
   const [matchResult, setMatchResult] = useState<CatalogMatchResult | null>(null);
   const [matchError, setMatchError] = useState("");
   const [matchLoading, setMatchLoading] = useState(false);
+  // Ignore responses produced from form/review state that the user has since changed.
+  const inputRevisionRef = useRef(0);
+  const matchRevisionRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -113,6 +116,8 @@ export function SymptomChecker() {
   }, []);
 
   function addSymptom(item: SymptomItem) {
+    inputRevisionRef.current += 1;
+    matchRevisionRef.current += 1;
     setResult(null);
     setReviewStatuses({});
     setText((current) => {
@@ -139,6 +144,7 @@ export function SymptomChecker() {
     }
     setMatchError("");
     setMatchResult(null);
+    const matchRevision = ++matchRevisionRef.current;
     setMatchLoading(true);
     try {
       const response = await fetch("/api/symptoms/catalog-match", {
@@ -177,9 +183,9 @@ export function SymptomChecker() {
         setMatchError("The catalog service returned an unexpected response. No result was displayed.");
         return;
       }
-      setMatchResult(body);
+      if (matchRevision === matchRevisionRef.current) setMatchResult(body);
     } catch {
-      setMatchError("Unable to connect to the catalog service. Please try again later.");
+      if (matchRevision === matchRevisionRef.current) setMatchError("Unable to connect to the catalog service. Please try again later.");
     } finally {
       setMatchLoading(false);
     }
@@ -189,6 +195,8 @@ export function SymptomChecker() {
     event.preventDefault();
     setError("");
     setResult(null);
+    const inputRevision = inputRevisionRef.current;
+    matchRevisionRef.current += 1;
     setLoading(true);
     try {
       const response = await fetch("/api/symptoms/normalize", {
@@ -228,13 +236,15 @@ export function SymptomChecker() {
         setError("The symptom service returned an unexpected response. No result was displayed.");
         return;
       }
+      if (inputRevision !== inputRevisionRef.current) return;
       setResult(body);
+      matchRevisionRef.current += 1;
       setMatchResult(null);
       setMatchError("");
       const reviewItems = [...body.matched_symptoms, ...body.contextual_mentions];
       setReviewStatuses(Object.fromEntries(reviewItems.map((item) => [item.id, "unsure" as ReviewStatus])));
     } catch {
-      setError("Unable to connect to MediPredict. Please try again later.");
+      if (inputRevision === inputRevisionRef.current) setError("Unable to connect to MediPredict. Please try again later.");
     } finally {
       setLoading(false);
     }
@@ -296,6 +306,8 @@ export function SymptomChecker() {
             maxLength={4000}
             onChange={(event) => {
               const nextText = event.target.value;
+              inputRevisionRef.current += 1;
+              matchRevisionRef.current += 1;
               setText(nextText);
               setResult(null);
               setReviewStatuses({});
@@ -317,7 +329,7 @@ export function SymptomChecker() {
           <p className="context-helper">These are your own descriptions, not measurements or a medical assessment. Choose “Not sure” if you cannot tell.</p>
           <div className="context-fields-grid">
             <label className="field-label" htmlFor="symptom-duration">How long have you experienced them?
-              <select id="symptom-duration" value={duration} onChange={(event) => { setDuration(event.target.value as Duration); setResult(null); setReviewStatuses({}); }}>
+              <select id="symptom-duration" value={duration} onChange={(event) => { inputRevisionRef.current += 1; matchRevisionRef.current += 1; setDuration(event.target.value as Duration); setResult(null); setReviewStatuses({}); }}>
                 <option value="not_sure">Not sure</option>
                 <option value="less_than_24_hours">Less than 24 hours</option>
                 <option value="one_to_three_days">1–3 days</option>
@@ -326,7 +338,7 @@ export function SymptomChecker() {
               </select>
             </label>
             <label className="field-label" htmlFor="symptom-severity">How would you describe the severity?
-              <select id="symptom-severity" value={severity} onChange={(event) => { setSeverity(event.target.value as Severity); setResult(null); setReviewStatuses({}); }}>
+              <select id="symptom-severity" value={severity} onChange={(event) => { inputRevisionRef.current += 1; matchRevisionRef.current += 1; setSeverity(event.target.value as Severity); setResult(null); setReviewStatuses({}); }}>
                 <option value="not_sure">Not sure</option>
                 <option value="mild">Mild</option>
                 <option value="moderate">Moderate</option>
@@ -334,7 +346,7 @@ export function SymptomChecker() {
               </select>
             </label>
             <label className="field-label" htmlFor="symptom-onset">How did they begin?
-              <select id="symptom-onset" value={onset} onChange={(event) => { setOnset(event.target.value as Onset); setResult(null); setReviewStatuses({}); }}>
+              <select id="symptom-onset" value={onset} onChange={(event) => { inputRevisionRef.current += 1; matchRevisionRef.current += 1; setOnset(event.target.value as Onset); setResult(null); setReviewStatuses({}); }}>
                 <option value="not_sure">Not sure</option>
                 <option value="sudden">Suddenly</option>
                 <option value="gradual">Gradually</option>
@@ -376,6 +388,7 @@ export function SymptomChecker() {
                         id={`review-${item.id}`}
                         value={reviewStatuses[item.id] ?? "unsure"}
                         onChange={(event) => {
+                          matchRevisionRef.current += 1;
                           setReviewStatuses((current) => ({
                             ...current,
                             [item.id]: event.target.value as ReviewStatus,
