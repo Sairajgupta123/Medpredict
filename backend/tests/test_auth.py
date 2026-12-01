@@ -1573,3 +1573,63 @@ def test_account_export_is_private_owner_scoped_and_excludes_storage_secrets(
 
     unauthenticated = client.get("/api/v1/auth/me/export")
     assert unauthenticated.status_code == 401
+
+
+def test_account_deactivation_blocks_preissued_recovery_and_verification_tokens(
+    client: TestClient, monkeypatch
+) -> None:
+    """Previously delivered one-time links must not mutate a queued-deletion account."""
+    from app.api.v1 import auth
+    from app.models.user import User
+
+    registration = client.post(
+        "/api/v1/auth/register",
+        json={"email": "delete-with-pending-links@example.com", "password": "StrongPass123!"},
+    )
+    assert registration.status_code == 201
+
+    delivered = {}
+    monkeypatch.setattr(
+        auth,
+        "send_password_reset_email",
+        lambda recipient, raw_token: delivered.update(password_reset=raw_token),
+    )
+    monkeypatch.setattr(
+        auth,
+        "send_email_verification_email",
+        lambda recipient, raw_token: delivered.update(email_verification=raw_token),
+    )
+    assert client.post(
+        "/api/v1/auth/password-reset/request",
+        json={"email": "delete-with-pending-links@example.com"},
+    ).status_code == 202
+    assert client.post(
+        "/api/v1/auth/email-verification/request",
+        json={"email": "delete-with-pending-links@example.com"},
+    ).status_code == 202
+
+    deletion = client.post(
+        "/api/v1/auth/me/deletion-request",
+        headers={"Authorization": f"Bearer {registration.json()['access_token']}"},
+        json={"password": "StrongPass123!"},
+    )
+    assert deletion.status_code == 202
+
+    reset = client.post(
+        "/api/v1/auth/password-reset/confirm",
+        json={"token": delivered["password_reset"], "new_password": "NewPassword123!"},
+    )
+    verification = client.post(
+        "/api/v1/auth/email-verification/confirm",
+        json={"token": delivered["email_verification"]},
+    )
+    assert reset.status_code == 400
+    assert verification.status_code == 400
+
+    db = TestingSessionLocal()
+    try:
+        user = db.query(User).filter_by(email="delete-with-pending-links@example.com").one()
+        assert user.is_active is False
+        assert user.email_verified is False
+    finally:
+        db.close()
