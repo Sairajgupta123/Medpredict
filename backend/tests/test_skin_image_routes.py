@@ -20,7 +20,7 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
 from app.api.v1.skin_images import _lock_active_patient_account
-from app.models.user import User
+from app.models.user import RoleProvisioningEvent, User
 from app.models.prediction import (
     Prediction,
     PredictionConsentEvent,
@@ -2847,3 +2847,118 @@ def test_skin_image_intake_is_rate_limited_before_upload_processing(
     assert limited.headers.get("Retry-After") is not None
     assert int(limited.headers["Retry-After"]) <= 3600
     assert "object_key" not in limited.text
+
+
+
+def test_reviewer_deactivation_revokes_scopes_and_returns_open_assignments(
+    client: TestClient,
+) -> None:
+    """Deactivation invalidates the reviewer and atomically clears unfinished work."""
+    db = TestingSessionLocal()
+    try:
+        administrator = User(
+            email=f"reviewer-deactivate-admin-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="admin",
+        )
+        owner = User(
+            email=f"reviewer-deactivate-owner-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="patient",
+        )
+        reviewer = User(
+            email=f"reviewer-deactivate-target-{uuid4().hex}@example.test",
+            password_hash="test-only-hash",
+            role="reviewer",
+            is_active=True,
+            email_verified=True,
+        )
+        db.add_all([administrator, owner, reviewer])
+        db.flush()
+
+        prediction = Prediction(
+            user_id=owner.id,
+            modality="skin_image",
+            status="review_required",
+        )
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="private/reviewer-deactivation-test",
+            content_type="image/png",
+            image_sha256="d" * 64,
+            storage_status="stored",
+            review_status="assigned",
+            assigned_reviewer_id=reviewer.id,
+            assigned_by=administrator.id,
+            assigned_at=datetime.now(timezone.utc),
+        )
+        scope = CatalogReviewerScope(
+            reviewer_id=reviewer.id,
+            scope_type="skin_image",
+            scope_key=str(prediction.id),
+            granted_by=administrator.id,
+            grant_reason="Approved exact image review scope.",
+        )
+        db.add_all([image, scope])
+        db.commit()
+
+        reviewer_id = reviewer.id
+        prediction_id = prediction.id
+        scope_id = scope.id
+        reviewer_token = create_access_token(reviewer.id)
+        administrator_token = create_access_token(administrator.id)
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/admin/reviewers/{reviewer_id}/deactivate",
+        headers={"Authorization": f"Bearer {administrator_token}"},
+        json={"reason": "Reviewer access is no longer required."},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["account_status"] == "inactive"
+    assert response.json()["new_role"] == "patient"
+    assert response.json()["revoked_scope_count"] == 1
+    assert response.json()["returned_assignment_count"] == 1
+
+    db = TestingSessionLocal()
+    try:
+        reviewer = db.get(User, reviewer_id)
+        image = db.query(SkinImageAnalysis).filter_by(
+            prediction_id=prediction_id,
+        ).one()
+        scope = db.get(CatalogReviewerScope, scope_id)
+        assert reviewer is not None
+        assert reviewer.role == "patient"
+        assert reviewer.is_active is False
+        assert reviewer.token_version == 1
+        assert image.review_status == "pending"
+        assert image.assigned_reviewer_id is None
+        assert image.assigned_by is None
+        assert image.assigned_at is None
+        assert scope is not None
+        assert scope.revoked_at is not None
+        assert scope.revoked_by == administrator.id
+        assert db.query(SkinImageReviewEvent).filter_by(
+            prediction_id=prediction_id,
+            event_type="unassigned",
+            assigned_reviewer_id=reviewer_id,
+        ).count() == 1
+        role_event = db.query(RoleProvisioningEvent).filter_by(
+            target_user_id=reviewer_id,
+            previous_role="reviewer",
+            new_role="patient",
+        ).one()
+        assert "Reviewer account deactivated" in role_event.reason
+    finally:
+        db.close()
+
+    # The old bearer token cannot regain reviewer privileges after deactivation.
+    queue = client.get(
+        "/api/v1/skin-images/review/queue",
+        headers={"Authorization": f"Bearer {reviewer_token}"},
+    )
+    assert queue.status_code in {401, 403}
