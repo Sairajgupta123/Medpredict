@@ -2004,3 +2004,54 @@ def test_admin_unresolved_skin_image_storage_queue_paginates(client: TestClient)
     assert len(second_ids) == 1
     assert set(first_ids).isdisjoint(second_ids)
     assert set(first_ids + second_ids) == {str(record_id) for record_id, _ in records}
+
+
+def test_admin_unresolved_skin_image_storage_queue_excludes_resolved_records(
+    client: TestClient,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        prediction = Prediction(modality="skin_image", status="pending")
+        db.add(prediction)
+        db.flush()
+        db.add(
+            SkinImageAnalysis(
+                prediction_id=prediction.id,
+                object_key="skin-images/resolved-test.jpg",
+                content_type="image/jpeg",
+                image_sha256="b" * 64,
+                storage_status="stored",
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get(
+        "/api/v1/admin/skin-image-storage/unresolved",
+        headers=_user_headers("admin", email_suffix="storage-resolved"),
+    )
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+@pytest.mark.parametrize(
+    ("params", "expected_status"),
+    [
+        ({"limit": 0}, 422),
+        ({"limit": 201}, 422),
+        ({"offset": -1}, 422),
+        ({"offset": 100001}, 422),
+    ],
+)
+def test_admin_unresolved_skin_image_storage_queue_validates_pagination(
+    client: TestClient,
+    params: dict[str, int],
+    expected_status: int,
+) -> None:
+    response = client.get(
+        "/api/v1/admin/skin-image-storage/unresolved",
+        params=params,
+        headers=_user_headers("admin", email_suffix="storage-pagination-validation"),
+    )
+    assert response.status_code == expected_status
