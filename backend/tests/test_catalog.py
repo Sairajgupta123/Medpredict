@@ -2199,3 +2199,23 @@ def test_skin_image_storage_audit_events_enforce_database_constraints(
     finally:
         db.rollback()
         db.close()
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"limit": 0},
+        {"limit": 201},
+        {"offset": -1},
+    ],
+)
+def test_admin_skin_image_storage_history_validates_pagination(
+    client: TestClient,
+    params: dict[str, int],
+) -> None:
+    response = client.get(
+        "/api/v1/admin/skin-image-storage/history",
+        params=params,
+        headers=_user_headers("admin", email_suffix="storage-history-pagination-bounds"),
+    )
+    assert response.status_code == 422
