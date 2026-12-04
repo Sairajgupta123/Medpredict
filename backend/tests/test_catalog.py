@@ -2349,3 +2349,47 @@ def test_admin_storage_verification_failures_leave_upload_unresolved(
         assert db.query(SkinImageStorageEvent).count() == 0
     finally:
         db.close()
+
+
+@pytest.mark.parametrize("reason", ["        ", "short"])
+def test_admin_storage_verification_rejects_invalid_reason(
+    client: TestClient,
+    reason: str,
+) -> None:
+    response = client.post(
+        f"/api/v1/admin/skin-image-storage/{uuid4()}/verify",
+        params={"reason": reason},
+        headers=_user_headers("admin", email_suffix="storage-invalid-reason"),
+    )
+    assert response.status_code == 422
+
+
+def test_admin_storage_verification_rejects_resolved_or_missing_record(
+    client: TestClient,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        prediction = Prediction(modality="skin_image", status="pending")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="skin-images/already-stored.jpg",
+            content_type="image/jpeg",
+            image_sha256="e" * 64,
+            storage_status="stored",
+        )
+        db.add(image)
+        db.commit()
+        resolved_id = image.id
+    finally:
+        db.close()
+
+    headers = _user_headers("admin", email_suffix="storage-resolved-verify")
+    for image_id in (resolved_id, uuid4()):
+        response = client.post(
+            f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+            params={"reason": "Operator checked record eligibility."},
+            headers=headers,
+        )
+        assert response.status_code == 404
