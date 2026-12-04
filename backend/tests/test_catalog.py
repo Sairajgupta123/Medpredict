@@ -2219,3 +2219,16 @@ def test_admin_skin_image_storage_history_validates_pagination(
         headers=_user_headers("admin", email_suffix="storage-history-pagination-bounds"),
     )
     assert response.status_code == 422
+
+
+def test_admin_skin_image_storage_history_returns_empty_after_last_page(
+    client: TestClient,
+) -> None:
+    headers = _user_headers("admin", email_suffix="storage-history-empty-page")
+    response = client.get(
+        "/api/v1/admin/skin-image-storage/history",
+        params={"limit": 10, "offset": 100},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json() == []
