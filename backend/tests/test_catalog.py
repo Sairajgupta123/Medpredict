@@ -2294,3 +2294,58 @@ def test_admin_reconciles_unresolved_image_storage_safely(
         assert event.resulting_status == expected_status
     finally:
         db.close()
+
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_status"),
+    [
+        ("unavailable", 503),
+        ("integrity", 409),
+    ],
+)
+def test_admin_storage_verification_failures_leave_upload_unresolved(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    expected_status: int,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        prediction = Prediction(modality="skin_image", status="pending")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="skin-images/verification-failure.jpg",
+            content_type="image/jpeg",
+            image_sha256="d" * 64,
+            storage_status="unknown",
+        )
+        db.add(image)
+        db.commit()
+        image_id = image.id
+    finally:
+        db.close()
+
+    class FailingStorage:
+        def verify_private(self, *args, **kwargs):
+            if failure == "integrity":
+                raise admin_api.SkinImageStorageIntegrityError("metadata mismatch")
+            raise RuntimeError("storage unavailable")
+
+    monkeypatch.setattr(admin_api, "build_skin_image_storage", FailingStorage)
+    response = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        params={"reason": "Operator investigated storage failure."},
+        headers=_user_headers("admin", email_suffix=f"storage-failure-{failure}"),
+    )
+    assert response.status_code == expected_status
+
+    db = TestingSessionLocal()
+    try:
+        image = db.get(SkinImageAnalysis, image_id)
+        assert image.storage_status == "unknown"
+        assert db.query(SkinImageStorageEvent).count() == 0
+    finally:
+        db.close()
