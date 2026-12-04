@@ -1,6 +1,7 @@
 """Tests for public disease and symptom catalog endpoints."""
 
 from datetime import datetime, timezone
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -2065,7 +2066,7 @@ def test_admin_skin_image_storage_history_is_authorized_and_metadata_only(
     db = TestingSessionLocal()
     try:
         db.add(SkinImageStorageEvent(
-            image_analysis_id=__import__("uuid").uuid4(),
+            image_analysis_id=uuid4(),
             operator_identity="admin-test",
             event_type="verified_absent",
             previous_status="unknown",
@@ -2094,3 +2095,43 @@ def test_admin_skin_image_storage_history_is_authorized_and_metadata_only(
     assert event["resulting_status"] == "unknown"
     assert event["reason"] == "Operator checked private storage state."
     assert not {"object_key", "image_sha256", "image_bytes", "patient_id", "prediction_id"} & set(event)
+
+
+
+def test_admin_skin_image_storage_history_paginates_newest_first(
+    client: TestClient,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        for index in range(3):
+            db.add(SkinImageStorageEvent(
+                image_analysis_id=uuid4(),
+                operator_identity="admin-test",
+                event_type="verified_absent",
+                previous_status="unknown",
+                resulting_status="unknown",
+                evidence_type="s3_head_not_found_observation",
+                reason=f"Operator reviewed unresolved item {index}.",
+            ))
+        db.commit()
+    finally:
+        db.close()
+
+    headers = _user_headers("admin", email_suffix="storage-history-pagination")
+    first = client.get(
+        "/api/v1/admin/skin-image-storage/history",
+        params={"limit": 2, "offset": 0},
+        headers=headers,
+    )
+    second = client.get(
+        "/api/v1/admin/skin-image-storage/history",
+        params={"limit": 2, "offset": 2},
+        headers=headers,
+    )
+    assert first.status_code == second.status_code == 200
+    first_ids = [item["event_id"] for item in first.json()]
+    second_ids = [item["event_id"] for item in second.json()]
+    assert len(first_ids) == 2
+    assert len(second_ids) == 1
+    assert set(first_ids).isdisjoint(second_ids)
+    assert len(set(first_ids + second_ids)) == 3
