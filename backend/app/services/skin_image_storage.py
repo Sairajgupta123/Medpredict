@@ -168,7 +168,7 @@ class S3PrivateSkinImageStorage:
             # A matching digest in an unencrypted object is not an acceptable
             # stored state for this private medical-image bucket.
             or response.get("ServerSideEncryption") != self._encryption
-            or not isinstance(content_length, int)
+            or type(content_length) is not int
             or content_length <= 0
             or content_length > MAX_IMAGE_BYTES
         ):
