@@ -564,3 +564,34 @@ def test_s3_kms_retrieval_requires_configured_encryption() -> None:
     client.objects[key]["ServerSideEncryption"] = "AES256"
     with pytest.raises(SkinImageStorageIntegrityError, match="encryption"):
         storage.get_private(key)
+
+
+@pytest.mark.parametrize("content_length", [None, 0, -1, 8 * 1024 * 1024 + 1, "24"])
+def test_s3_head_verification_rejects_invalid_object_size(
+    content_length: object,
+) -> None:
+    from app.services.skin_image_storage import (
+        S3PrivateSkinImageStorage,
+        SkinImageStorageIntegrityError,
+    )
+
+    class InvalidLengthClient(_FakeS3Client):
+        def head_object(self, *, Bucket: str, Key: str, ChecksumMode: str):
+            response = super().head_object(
+                Bucket=Bucket, Key=Key, ChecksumMode=ChecksumMode
+            )
+            response["ContentLength"] = content_length
+            return response
+
+    client = InvalidLengthClient()
+    storage = S3PrivateSkinImageStorage(client=client, bucket="private")
+    key = build_skin_image_object_key(UUID(int=25), "JPEG")
+    content = b"valid-small-image"
+    storage.put_private(key, content, "image/jpeg")
+
+    with pytest.raises(SkinImageStorageIntegrityError, match="metadata"):
+        storage.verify_private(
+            key,
+            expected_sha256=hashlib.sha256(content).hexdigest(),
+            expected_content_type="image/jpeg",
+        )
