@@ -2496,3 +2496,44 @@ def test_admin_absent_pending_upload_remains_pending_for_delayed_put(
         assert event.event_type == "verified_absent"
     finally:
         db.close()
+
+
+def test_admin_storage_verification_trims_audit_reason(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        prediction = Prediction(modality="skin_image", status="pending")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="skin-images/reason-trim.jpg",
+            content_type="image/jpeg",
+            image_sha256="9" * 64,
+            storage_status="unknown",
+        )
+        db.add(image)
+        db.commit()
+        image_id = image.id
+    finally:
+        db.close()
+
+    class PresentStorage:
+        def verify_private(self, *args, **kwargs):
+            return True
+
+    monkeypatch.setattr(admin_api, "build_skin_image_storage", PresentStorage)
+    response = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        params={"reason": "  Confirmed object metadata.  "},
+        headers=_user_headers("admin", email_suffix="reason-trim"),
+    )
+    assert response.status_code == 200
+    db = TestingSessionLocal()
+    try:
+        event = db.query(SkinImageStorageEvent).one()
+        assert event.reason == "Confirmed object metadata."
+    finally:
+        db.close()
