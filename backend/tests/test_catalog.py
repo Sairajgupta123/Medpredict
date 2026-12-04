@@ -2297,6 +2297,61 @@ def test_admin_reconciles_unresolved_image_storage_safely(
 
 
 
+
+def test_admin_verifies_pending_upload_and_rejects_repeat_reconciliation(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        prediction = Prediction(modality="skin_image", status="pending")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="skin-images/pending-verification.jpg",
+            content_type="image/jpeg",
+            image_sha256="a" * 64,
+            storage_status="pending_upload",
+        )
+        db.add(image)
+        db.commit()
+        image_id = image.id
+    finally:
+        db.close()
+
+    class PresentStorage:
+        def verify_private(self, *args, **kwargs):
+            return True
+
+    monkeypatch.setattr(admin_api, "build_skin_image_storage", PresentStorage)
+    headers = _user_headers("admin", email_suffix="pending-verify")
+    first = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        params={"reason": "Confirmed pending upload object."},
+        headers=headers,
+    )
+    second = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        params={"reason": "Attempted repeated verification."},
+        headers=headers,
+    )
+
+    assert first.status_code == 200
+    assert first.json()["storage_status"] == "stored"
+    assert second.status_code == 404
+    db = TestingSessionLocal()
+    try:
+        image = db.get(SkinImageAnalysis, image_id)
+        events = db.query(SkinImageStorageEvent).all()
+        assert image.storage_status == "stored"
+        assert len(events) == 1
+        assert events[0].previous_status == "pending_upload"
+        assert events[0].event_type == "verified_present"
+    finally:
+        db.close()
+
+
 @pytest.mark.parametrize(
     ("failure", "expected_status"),
     [
