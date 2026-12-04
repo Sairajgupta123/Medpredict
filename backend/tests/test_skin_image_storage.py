@@ -566,7 +566,7 @@ def test_s3_kms_retrieval_requires_configured_encryption() -> None:
         storage.get_private(key)
 
 
-@pytest.mark.parametrize("content_length", [None, 0, -1, 8 * 1024 * 1024 + 1, "24"])
+@pytest.mark.parametrize("content_length", [None, 0, -1, 8 * 1024 * 1024 + 1, "24", True, False])
 def test_s3_head_verification_rejects_invalid_object_size(
     content_length: object,
 ) -> None:
