@@ -2135,3 +2135,32 @@ def test_admin_skin_image_storage_history_paginates_newest_first(
     assert len(second_ids) == 1
     assert set(first_ids).isdisjoint(second_ids)
     assert len(set(first_ids + second_ids)) == 3
+
+
+@pytest.mark.parametrize("operation", ["update", "delete"])
+def test_skin_image_storage_audit_events_are_immutable(
+    client: TestClient,
+    operation: str,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        event = SkinImageStorageEvent(
+            image_analysis_id=uuid4(),
+            operator_identity="admin-test",
+            event_type="verified_absent",
+            previous_status="unknown",
+            resulting_status="unknown",
+            evidence_type="s3_head_not_found_observation",
+            reason="Immutable audit event test.",
+        )
+        db.add(event)
+        db.commit()
+        if operation == "update":
+            event.reason = "Attempted audit alteration."
+        else:
+            db.delete(event)
+        with pytest.raises(ValueError, match="immutable|cannot be deleted"):
+            db.flush()
+    finally:
+        db.rollback()
+        db.close()
