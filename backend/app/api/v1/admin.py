@@ -94,6 +94,12 @@ def verify_unresolved_skin_image_storage(
     still complete after the HEAD request. Only a positive digest/type/size
     match can transition the record to stored.
     """
+    reason = reason.strip()
+    if len(reason) < 8:
+        raise HTTPException(
+            status_code=422,
+            detail="Reconciliation reason must contain at least 8 non-whitespace characters.",
+        )
     image_record = db.scalar(
         select(SkinImageAnalysis)
         .where(
