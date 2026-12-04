@@ -14,6 +14,7 @@ from app import models  # noqa: F401 - register ORM metadata
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
+from app.api.v1 import admin as admin_api
 from app.core.security import create_access_token
 from app.models.catalog import CatalogReviewEvent, Disease, DiseaseSymptom, Symptom
 from app.models.catalog_reference import CatalogReferenceEvent
@@ -2232,3 +2233,64 @@ def test_admin_skin_image_storage_history_returns_empty_after_last_page(
     )
     assert response.status_code == 200
     assert response.json() == []
+
+
+@pytest.mark.parametrize(
+    ("present", "expected_status", "expected_event"),
+    [
+        (True, "stored", "verified_present"),
+        (False, "unknown", "verified_absent"),
+    ],
+)
+def test_admin_reconciles_unresolved_image_storage_safely(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    present: bool,
+    expected_status: str,
+    expected_event: str,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        prediction = Prediction(modality="skin_image", status="pending")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="skin-images/reconciliation-test.jpg",
+            content_type="image/jpeg",
+            image_sha256="c" * 64,
+            storage_status="unknown",
+        )
+        db.add(image)
+        db.commit()
+        image_id = image.id
+    finally:
+        db.close()
+
+    class FakeStorage:
+        def verify_private(self, object_key, expected_sha256, expected_content_type):
+            assert object_key == "skin-images/reconciliation-test.jpg"
+            assert expected_sha256 == "c" * 64
+            assert expected_content_type == "image/jpeg"
+            return present
+
+    monkeypatch.setattr(admin_api, "build_skin_image_storage", FakeStorage)
+    response = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        params={"reason": "Operator checked object metadata."},
+        headers=_user_headers("admin", email_suffix=f"storage-verify-{present}"),
+    )
+    assert response.status_code == 200
+    assert response.json()["storage_status"] == expected_status
+    assert response.json()["verified_present"] is present
+    assert response.json()["automatic_cleanup_blocked"] is (not present)
+
+    db = TestingSessionLocal()
+    try:
+        image = db.get(SkinImageAnalysis, image_id)
+        event = db.query(SkinImageStorageEvent).one()
+        assert image.storage_status == expected_status
+        assert event.event_type == expected_event
+        assert event.resulting_status == expected_status
+    finally:
+        db.close()
