@@ -1960,3 +1960,47 @@ def test_catalog_match_rejects_duplicate_and_empty_symptom_lists(
     )
     assert duplicate.status_code == 422
     assert empty.status_code == 422
+
+
+def test_admin_unresolved_skin_image_storage_queue_paginates(client: TestClient) -> None:
+    db = TestingSessionLocal()
+    try:
+        records = []
+        for index, status in enumerate(("pending_upload", "unknown", "pending_upload")):
+            prediction = Prediction(modality="skin_image", status="pending")
+            db.add(prediction)
+            db.flush()
+            image = SkinImageAnalysis(
+                prediction_id=prediction.id,
+                object_key=f"skin-images/test-{index}.jpg",
+                content_type="image/jpeg",
+                image_sha256=("a" * 64),
+                storage_status=status,
+            )
+            db.add(image)
+            db.flush()
+            records.append((image.id, image.created_at))
+        db.commit()
+    finally:
+        db.close()
+
+    headers = _user_headers("admin", email_suffix="storage-pagination")
+    first = client.get(
+        "/api/v1/admin/skin-image-storage/unresolved",
+        params={"limit": 2, "offset": 0},
+        headers=headers,
+    )
+    second = client.get(
+        "/api/v1/admin/skin-image-storage/unresolved",
+        params={"limit": 2, "offset": 2},
+        headers=headers,
+    )
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    first_ids = [item["image_record_id"] for item in first.json()]
+    second_ids = [item["image_record_id"] for item in second.json()]
+    assert len(first_ids) == 2
+    assert len(second_ids) == 1
+    assert set(first_ids).isdisjoint(second_ids)
+    assert set(first_ids + second_ids) == {str(record_id) for record_id, _ in records}
