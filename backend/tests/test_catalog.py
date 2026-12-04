@@ -20,6 +20,7 @@ from app.models.knowledge import MedicalReference, MedicalReferenceEvent
 from app.models.user import RoleProvisioningEvent, User
 from app.models.reviewer_scope import CatalogReviewerScope, CatalogReviewerScopeEvent
 from app.models.prediction import Prediction, PredictionConsentEvent, SkinImageAnalysis, SkinImageReviewEvent
+from app.models.skin_image_storage_event import SkinImageStorageEvent
 
 test_engine = create_engine(
     "sqlite+pysqlite:///:memory:",
@@ -2055,3 +2056,41 @@ def test_admin_unresolved_skin_image_storage_queue_validates_pagination(
         headers=_user_headers("admin", email_suffix="storage-pagination-validation"),
     )
     assert response.status_code == expected_status
+
+
+
+def test_admin_skin_image_storage_history_is_authorized_and_metadata_only(
+    client: TestClient,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        db.add(SkinImageStorageEvent(
+            image_analysis_id=__import__("uuid").uuid4(),
+            operator_identity="admin-test",
+            event_type="verified_absent",
+            previous_status="unknown",
+            resulting_status="unknown",
+            evidence_type="s3_head_not_found_observation",
+            reason="Operator checked private storage state.",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    denied = client.get(
+        "/api/v1/admin/skin-image-storage/history",
+        headers=_user_headers("patient", email_suffix="storage-history-denied"),
+    )
+    assert denied.status_code == 403
+
+    response = client.get(
+        "/api/v1/admin/skin-image-storage/history",
+        headers=_user_headers("admin", email_suffix="storage-history-admin"),
+    )
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    event = response.json()[0]
+    assert event["event_type"] == "verified_absent"
+    assert event["resulting_status"] == "unknown"
+    assert event["reason"] == "Operator checked private storage state."
+    assert not {"object_key", "image_sha256", "image_bytes", "patient_id", "prediction_id"} & set(event)
