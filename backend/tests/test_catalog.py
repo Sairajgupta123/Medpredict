@@ -2448,3 +2448,51 @@ def test_admin_storage_verification_rejects_resolved_or_missing_record(
             headers=headers,
         )
         assert response.status_code == 404
+
+
+def test_admin_absent_pending_upload_remains_pending_for_delayed_put(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        prediction = Prediction(modality="skin_image", status="pending")
+        db.add(prediction)
+        db.flush()
+        image = SkinImageAnalysis(
+            prediction_id=prediction.id,
+            object_key="skin-images/pending-absent.jpg",
+            content_type="image/jpeg",
+            image_sha256="f" * 64,
+            storage_status="pending_upload",
+        )
+        db.add(image)
+        db.commit()
+        image_id = image.id
+    finally:
+        db.close()
+
+    class AbsentStorage:
+        def verify_private(self, *args, **kwargs):
+            return False
+
+    monkeypatch.setattr(admin_api, "build_skin_image_storage", AbsentStorage)
+    response = client.post(
+        f"/api/v1/admin/skin-image-storage/{image_id}/verify",
+        params={"reason": "Checked pending upload visibility."},
+        headers=_user_headers("admin", email_suffix="pending-absent"),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["storage_status"] == "pending_upload"
+    assert response.json()["automatic_cleanup_blocked"] is True
+    db = TestingSessionLocal()
+    try:
+        image = db.get(SkinImageAnalysis, image_id)
+        event = db.query(SkinImageStorageEvent).one()
+        assert image.storage_status == "pending_upload"
+        assert event.previous_status == "pending_upload"
+        assert event.resulting_status == "pending_upload"
+        assert event.event_type == "verified_absent"
+    finally:
+        db.close()
