@@ -2164,3 +2164,38 @@ def test_skin_image_storage_audit_events_are_immutable(
     finally:
         db.rollback()
         db.close()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("event_type", "unexpected"),
+        ("previous_status", "unexpected"),
+        ("resulting_status", "unexpected"),
+        ("operator_identity", "  "),
+        ("reason", "short"),
+    ],
+)
+def test_skin_image_storage_audit_events_enforce_database_constraints(
+    client: TestClient,
+    field: str,
+    value: str,
+) -> None:
+    db = TestingSessionLocal()
+    try:
+        event_data = {
+            "image_analysis_id": uuid4(),
+            "operator_identity": "admin-test",
+            "event_type": "verified_absent",
+            "previous_status": "unknown",
+            "resulting_status": "unknown",
+            "evidence_type": "s3_head_not_found_observation",
+            "reason": "Operator checked private storage state.",
+        }
+        event_data[field] = value
+        db.add(SkinImageStorageEvent(**event_data))
+        with pytest.raises(IntegrityError):
+            db.commit()
+    finally:
+        db.rollback()
+        db.close()
