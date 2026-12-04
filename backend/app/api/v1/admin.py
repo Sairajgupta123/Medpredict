@@ -45,6 +45,7 @@ def list_unresolved_skin_image_storage(
     administrator: Administrator,
     db: DbSession,
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=100000),
 ) -> list[dict]:
     """List ambiguous image uploads for operator investigation without mutating them.
 
@@ -57,6 +58,7 @@ def list_unresolved_skin_image_storage(
         select(SkinImageAnalysis)
         .where(SkinImageAnalysis.storage_status.in_(("pending_upload", "unknown")))
         .order_by(SkinImageAnalysis.created_at.asc(), SkinImageAnalysis.id.asc())
+        .offset(offset)
         .limit(limit)
     ).all()
     return [
