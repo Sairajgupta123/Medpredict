@@ -17,18 +17,18 @@ The application is an educational research prototype, not a diagnostic service, 
 - Privacy-conscious handling of account details and uploaded images.
 - Human clinical review is required before any real-world clinical use.
 
-## Planned architecture
+## Architecture
 
-- `frontend/` — responsive web application.
-- `backend/` — API, authentication, validation and application services.
-- `ml/` — symptom model, skin-image model, preprocessing and evaluation.
+- `frontend/` — Next.js application and API proxy routes.
+- `backend/` — FastAPI application, authentication, validation and application services.
+- `ml/` — research-only text and skin-image model utilities, preprocessing and evaluation.
 - `knowledge_base/` — curated condition, symptom, care-guidance and reference content.
 - `database/` — schema, migrations and seed data.
 - `docs/` — architecture, API, database, testing and project documentation.
 - `deployment/` — container and deployment configuration.
 - `scripts/` — development and maintenance utilities.
 
-The exact framework versions and interfaces will be documented as implementation is added.
+The frontend uses Next.js 15, React 19 and TypeScript. The backend uses FastAPI with SQLAlchemy and Alembic. Exact dependency versions are pinned in the relevant project manifests.
 
 ## Development workflow
 
@@ -38,7 +38,7 @@ The exact framework versions and interfaces will be documented as implementation
 
 ## Current status
 
-The repository foundation, FastAPI backend, SQLAlchemy schema and migrations, authentication and account-management endpoints, read-only medical catalog APIs, consent-gated private skin-image intake/review controls, and a research-only text-model experimentation pipeline have been added on `develop`.
+The repository includes the FastAPI backend, SQLAlchemy schema and migrations, authentication and account-management endpoints, read-only medical catalog APIs, consent-gated private skin-image intake/review controls, and a research-only text-model experimentation pipeline.
 
 The text-model research pipeline includes dataset validation, group-aware train/validation/test splitting, class-aware evaluation, model comparison, validation-only model selection, calibration helpers and coverage-based abstention. No approved dataset has been used for training, the text model is not connected to the public symptom API, and no clinical performance claims are made.
 
