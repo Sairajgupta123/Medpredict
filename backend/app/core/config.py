@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     @staticmethod
     def _is_https_url(value: str, *, origin_only: bool = False) -> bool:
         """Validate an absolute HTTPS URL without credentials or malformed authority."""
+        if not value or value != value.strip() or any(
+            ord(character) < 32 or ord(character) == 127 for character in value
+        ) or "\\" in value:
+            return False
         try:
             parsed = urlsplit(value)
             _ = parsed.port  # Force validation of malformed port values.

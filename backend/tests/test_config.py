@@ -227,3 +227,21 @@ def test_configuration_rejects_invalid_smtp_ports(port: int) -> None:
 def test_configuration_accepts_valid_smtp_port_range(port: int) -> None:
     settings = Settings(smtp_port=port)
     assert settings.smtp_port == port
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        " https://app.example.test",
+        "https://app.example.test ",
+        "https://app.example.test\\path",
+        "https://app.example.test\\n",
+        "https://app.example.test\\x7f",
+    ],
+)
+def test_https_url_validator_rejects_ambiguous_url_characters(value: str) -> None:
+    assert not Settings._is_https_url(value)
+
+
+def test_https_url_validator_accepts_clean_https_url() -> None:
+    assert Settings._is_https_url("https://app.example.test:8443/path")
