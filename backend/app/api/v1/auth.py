@@ -313,11 +313,20 @@ def request_account_deletion(
     db: DbSession,
 ) -> dict[str, str]:
     """Revoke access immediately and queue safe asynchronous account erasure."""
-    if user.role != "patient":
+    # Serialize account deactivation with image intake and other account
+    # state transitions, which use this same patient-row lock.
+    locked_user = db.scalar(
+        select(User)
+        .where(User.id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked_user is None or locked_user.role != "patient":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Self-service deletion is currently available for patient accounts only.",
         )
+    user = locked_user
     if not verify_password(payload.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
