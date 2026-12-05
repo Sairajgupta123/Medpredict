@@ -235,8 +235,8 @@ def test_configuration_accepts_valid_smtp_port_range(port: int) -> None:
         " https://app.example.test",
         "https://app.example.test ",
         "https://app.example.test\\path",
-        "https://app.example.test\\n",
-        "https://app.example.test\\x7f",
+        "https://app.example.test\n",
+        "https://app.example.test\x7f",
     ],
 )
 def test_https_url_validator_rejects_ambiguous_url_characters(value: str) -> None:
