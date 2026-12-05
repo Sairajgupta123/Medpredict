@@ -234,7 +234,7 @@ def test_configuration_accepts_valid_smtp_port_range(port: int) -> None:
     [
         " https://app.example.test",
         "https://app.example.test ",
-        "https://app.example.test\\\\path",
+        "https://app.example.test\\path",
         "https://app.example.test\\n",
         "https://app.example.test\\x7f",
     ],
