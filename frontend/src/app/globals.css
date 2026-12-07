@@ -686,3 +686,21 @@ h1 em, h2 em { font-style: normal; color: #6c9a7f; }
 .account-deletion-panel button:disabled { opacity: .55; cursor: not-allowed; }
 .account-deletion-error { color: #a32d24 !important; }
 @media (max-width: 720px) { .account-deletion-panel { grid-template-columns: 1fr; } }
+
+/* Symptom catalogue picker: responsive, keyboard-accessible selection */
+.symptom-catalog-picker { padding: 25px; margin-bottom: 28px; border: 1px solid var(--line); border-radius: 14px; background: #fbfdfb; }
+.catalog-picker-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 19px; }
+.catalog-picker-heading h2 { margin: 0 0 7px; font: 700 17px var(--font-display); letter-spacing: -.3px; }
+.catalog-picker-heading p, .catalog-loading { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.catalog-picker-heading > span { flex: 0 0 auto; padding: 6px 9px; border-radius: 20px; background: var(--mint-soft); color: var(--green); font-size: 10px; font-weight: 700; }
+.catalog-category + .catalog-category { margin-top: 17px; }
+.catalog-category h3 { margin: 0 0 9px; color: #647c70; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+.catalog-chip-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.catalog-chip { border: 1px solid #dce8df; border-radius: 20px; padding: 8px 12px; background: white; color: #49645c; cursor: pointer; font-size: 11px; font-weight: 600; transition: .18s ease; }
+.catalog-chip:hover:not(:disabled) { border-color: #8eb69a; background: #f0f7f2; color: var(--green); }
+.catalog-chip.selected { border-color: #c6dfcd; background: #eaf4ed; color: #537b60; cursor: default; }
+.catalog-chip:focus-visible { outline: 2px solid #6c9a7f; outline-offset: 3px; }
+.catalog-chip:disabled { opacity: 1; }
+.catalog-disclaimer { display: block; margin-top: 19px; color: #899991; font-size: 10px; }
+.catalog-load-error { margin: 12px 0; color: #93604c; font-size: 12px; line-height: 1.6; }
+@media (max-width: 640px) { .symptom-catalog-picker { padding: 18px; } .catalog-picker-heading { flex-direction: column; } }
