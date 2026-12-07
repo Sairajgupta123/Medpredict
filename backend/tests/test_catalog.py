@@ -17,6 +17,7 @@ from app.main import app
 from app.api.v1 import admin as admin_api
 from app.core.security import create_access_token
 from app.models.catalog import CatalogReviewEvent, Disease, DiseaseSymptom, Symptom
+from app.schemas.catalog_match import CatalogMatchRequest
 from app.models.catalog_reference import CatalogReferenceEvent
 from app.models.knowledge import MedicalReference, MedicalReferenceEvent
 from app.models.user import RoleProvisioningEvent, User
@@ -2537,3 +2538,23 @@ def test_admin_storage_verification_trims_audit_reason(
         assert event.reason == "Confirmed object metadata."
     finally:
         db.close()
+
+
+
+def test_catalog_match_request_trims_symptom_ids() -> None:
+    payload = CatalogMatchRequest(symptom_ids=[" SYM_FEVER "])
+    assert payload.symptom_ids == ["SYM_FEVER"]
+
+
+def test_catalog_match_request_accepts_maximum_symptom_count() -> None:
+    payload = CatalogMatchRequest(
+        symptom_ids=[f"SYM_{index}" for index in range(20)]
+    )
+    assert len(payload.symptom_ids) == 20
+
+
+def test_catalog_match_request_rejects_more_than_maximum_symptom_count() -> None:
+    with pytest.raises(ValueError):
+        CatalogMatchRequest(
+            symptom_ids=[f"SYM_{index}" for index in range(21)]
+        )
