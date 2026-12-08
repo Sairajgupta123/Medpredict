@@ -23,7 +23,6 @@ const forwardedProtocol = forwardedProtocolHeader?.trim().toLowerCase();
 const protocol = forwardedProtocol ?? new URL(request.url).protocol.replace(/:$/, "");
 
 if (protocol !== "http" && protocol !== "https") return false;
-    const protocol = forwardedProtocol || new URL(request.url).protocol.replace(/:$/, "");
     return parsedOrigin.host.toLowerCase() === host.toLowerCase() &&
       parsedOrigin.protocol === `${protocol}:`;
   } catch {
