@@ -10,32 +10,21 @@ export function hasSameRequestOrigin(request: Request): boolean {
 
   try {
     const parsedOrigin = new URL(origin);
-    if (
-      parsedOrigin.username ||
-      parsedOrigin.password ||
-      parsedOrigin.pathname !== "/" ||
-      parsedOrigin.search ||
-      parsedOrigin.hash
-    ) {
+    if (parsedOrigin.username || parsedOrigin.password || parsedOrigin.pathname !== "/" || parsedOrigin.search || parsedOrigin.hash) {
       return false;
     }
-
     const forwardedProtocolHeader = request.headers.get("x-forwarded-proto");
-    // A comma-separated value is ambiguous; never guess which proxy value to trust.
-    if (forwardedProtocolHeader !== null && forwardedProtocolHeader.includes(",")) {
-      return false;
-    }
 
-    const forwardedProtocol = forwardedProtocolHeader?.trim().toLowerCase();
-    const protocol =
-      forwardedProtocol ?? new URL(request.url).protocol.replace(/:$/, "");
+if (forwardedProtocolHeader !== null && forwardedProtocolHeader.includes(",")) {
+  return false;
+}
 
-    if (protocol !== "http" && protocol !== "https") return false;
+const forwardedProtocol = forwardedProtocolHeader?.trim().toLowerCase();
+const protocol = forwardedProtocol ?? new URL(request.url).protocol.replace(/:$/, "");
 
-    return (
-      parsedOrigin.host.toLowerCase() === host.toLowerCase() &&
-      parsedOrigin.protocol === `${protocol}:`
-    );
+if (protocol !== "http" && protocol !== "https") return false;
+    return parsedOrigin.host.toLowerCase() === host.toLowerCase() &&
+      parsedOrigin.protocol === `${protocol}:`;
   } catch {
     return false;
   }
