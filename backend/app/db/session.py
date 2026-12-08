@@ -25,7 +25,11 @@ if settings.database_url.lower().startswith(("postgresql://", "postgresql+")):
         "connect_timeout": settings.database_connect_timeout_seconds,
     }
 
-engine = create_engine(settings.database_url, **engine_options)
+database_url = settings.database_url
+if database_url.lower().startswith("postgres://"):
+    database_url = "postgresql+psycopg://" + database_url[len("postgres://"):]
+
+engine = create_engine(database_url, **engine_options)
 
 SessionLocal = sessionmaker(
     bind=engine,
