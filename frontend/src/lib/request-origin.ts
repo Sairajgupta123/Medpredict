@@ -10,20 +10,26 @@ export function hasSameRequestOrigin(request: Request): boolean {
 
   try {
     const parsedOrigin = new URL(origin);
-    if (
-      parsedOrigin.username ||
-      parsedOrigin.password ||
-      parsedOrigin.pathname !== "/" ||
-      parsedOrigin.search ||
-      parsedOrigin.hash
-    ) return false;
+if (
+  parsedOrigin.username ||
+  parsedOrigin.password ||
+  parsedOrigin.pathname !== "/" ||
+  parsedOrigin.search ||
+  parsedOrigin.hash
+) {
+  return false;
+}
 
-    const forwardedProtocolHeader = request.headers.get("x-forwarded-proto");
-    const protocol = forwardedProtocolHeader === null
-      ? new URL(request.url).protocol.replace(/:$/, "")
-      : forwardedProtocolHeader.trim().toLowerCase();
-    if (protocol !== "http" && protocol !== "https") return false;
+const forwardedProtocol = request.headers
+  .get("x-forwarded-proto")
+  ?.split(",")[0]
+  .trim()
+  .toLowerCase();
 
+const protocol =
+  forwardedProtocol ?? new URL(request.url).protocol.replace(/:$/, "");
+
+if (protocol !== "http" && protocol !== "https") return false;
     return parsedOrigin.host.toLowerCase() === host.toLowerCase() &&
       parsedOrigin.protocol === `${protocol}:`;
   } catch {
