@@ -13,7 +13,16 @@ export function hasSameRequestOrigin(request: Request): boolean {
     if (parsedOrigin.username || parsedOrigin.password || parsedOrigin.pathname !== "/" || parsedOrigin.search || parsedOrigin.hash) {
       return false;
     }
-    const forwardedProtocol = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const forwardedProtocolHeader = request.headers.get("x-forwarded-proto");
+
+if (forwardedProtocolHeader !== null && forwardedProtocolHeader.includes(",")) {
+  return false;
+}
+
+const forwardedProtocol = forwardedProtocolHeader?.trim().toLowerCase();
+const protocol = forwardedProtocol ?? new URL(request.url).protocol.replace(/:$/, "");
+
+if (protocol !== "http" && protocol !== "https") return false;
     const protocol = forwardedProtocol || new URL(request.url).protocol.replace(/:$/, "");
     return parsedOrigin.host.toLowerCase() === host.toLowerCase() &&
       parsedOrigin.protocol === `${protocol}:`;
